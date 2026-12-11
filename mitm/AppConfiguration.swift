@@ -9,6 +9,7 @@ struct AppSettings {
     var regularMode = false
     var localMode = false
     var applicationName = "Runner"
+    var logPanelExpanded = true
 }
 
 struct AppConfiguration {
@@ -61,6 +62,8 @@ struct AppConfiguration {
                 settings.localMode = value == "true"
             case "application_name":
                 settings.applicationName = unquote(value)
+            case "log_panel_expanded":
+                settings.logPanelExpanded = value == "true"
             default:
                 continue
             }
@@ -78,6 +81,7 @@ struct AppConfiguration {
         regular_mode: \(settings.regularMode)
         local_mode: \(settings.localMode)
         application_name: "\(escapedName)"
+        log_panel_expanded: \(settings.logPanelExpanded)
         """
         try Data(contents.utf8).write(to: configurationURL, options: .atomic)
     }

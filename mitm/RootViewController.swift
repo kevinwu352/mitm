@@ -83,6 +83,7 @@ final class RootViewController: NSViewController {
     override func viewDidLayout() {
         super.viewDidLayout()
         if isLogPanelCollapsed {
+            logScrollView.isHidden = true
             if abs(webView.frame.height - collapsedDividerPosition) > 0.5 {
                 contentSplitView.setPosition(collapsedDividerPosition, ofDividerAt: 0)
             }
@@ -90,6 +91,7 @@ final class RootViewController: NSViewController {
         }
         guard !didSetInitialLogHeight, contentSplitView.bounds.height > 0 else { return }
         didSetInitialLogHeight = true
+        logScrollView.isHidden = false
         contentSplitView.setPosition(max(120, contentSplitView.bounds.height - 150), ofDividerAt: 0)
     }
 
@@ -232,6 +234,7 @@ final class RootViewController: NSViewController {
             ofDividerAt: 0
         )
         updateLogPanelButton()
+        saveConfiguration()
     }
 
     private func updateLogPanelButton() {
@@ -284,6 +287,9 @@ final class RootViewController: NSViewController {
             localModeCheckbox.state = settings.localMode ? .on : .off
             applicationNameField.stringValue = settings.applicationName
             applicationNameField.isEnabled = settings.localMode
+            isLogPanelCollapsed = !settings.logPanelExpanded
+            logScrollView.isHidden = isLogPanelCollapsed
+            updateLogPanelButton()
         } catch {
             show(error)
         }
@@ -426,7 +432,8 @@ final class RootViewController: NSViewController {
             try configuration.save(AppSettings(
                 regularMode: regularModeCheckbox.state == .on,
                 localMode: localModeCheckbox.state == .on,
-                applicationName: applicationNameField.stringValue
+            applicationName: applicationNameField.stringValue,
+            logPanelExpanded: !isLogPanelCollapsed
             ))
         } catch {
             show(error)
