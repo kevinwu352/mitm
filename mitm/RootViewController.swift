@@ -235,12 +235,14 @@ final class RootViewController: NSViewController {
     }
 
     private func updateLogPanelButton() {
-        let symbolName = isLogPanelCollapsed ? "rectangle.bottomthird.inset.filled" : "rectangle.bottomthird.inset.filled"
+        let symbolColor: NSColor = isLogPanelCollapsed ? .systemGray : .controlAccentColor
+        let image = NSImage(systemSymbolName: "rectangle.bottomthird.inset.filled", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(paletteColors: [symbolColor]))
+        image?.isTemplate = false
         toggleLogsButton.title = ""
-        toggleLogsButton.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)
+        toggleLogsButton.image = image
         toggleLogsButton.imagePosition = .imageOnly
         toggleLogsButton.bezelStyle = .toolbar
-        toggleLogsButton.contentTintColor = isLogPanelCollapsed ? .secondaryLabelColor : .controlAccentColor
         toggleLogsButton.toolTip = isLogPanelCollapsed ? "Show mitmweb logs" : "Hide mitmweb logs"
         toggleLogsButton.setAccessibilityLabel(toggleLogsButton.toolTip)
     }
