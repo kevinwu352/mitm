@@ -16,6 +16,12 @@ final class RootViewController: NSViewController {
     private let localModeCheckbox = NSButton(checkboxWithTitle: "Local", target: nil, action: nil)
     private let applicationNameField = NSTextField(string: "Runner")
     private let webView = WKWebView()
+    private let contentSplitView = NSSplitView()
+    private let logScrollView = NSScrollView()
+    private let logTextView = NSTextView()
+    private var didSetInitialLogHeight = false
+    private var logSessionID = UUID()
+    private var pendingLogData = Data()
     private var clickOutsideMonitor: Any?
     private var terminationObserver: NSObjectProtocol?
     private var webToken: String?
@@ -66,6 +72,13 @@ final class RootViewController: NSViewController {
         }
     }
 
+    override func viewDidLayout() {
+        super.viewDidLayout()
+        guard !didSetInitialLogHeight, contentSplitView.bounds.height > 0 else { return }
+        didSetInitialLogHeight = true
+        contentSplitView.setPosition(max(120, contentSplitView.bounds.height - 150), ofDividerAt: 0)
+    }
+
     private func configureControls() {
         startStopButton.title = ""
         startStopButton.imagePosition = .imageOnly
@@ -110,8 +123,13 @@ final class RootViewController: NSViewController {
 
         view.addSubview(toolbar)
         view.addSubview(separator)
-        webView.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(webView)
+        contentSplitView.isVertical = false
+        contentSplitView.dividerStyle = .thin
+        contentSplitView.delegate = self
+        contentSplitView.translatesAutoresizingMaskIntoConstraints = false
+        contentSplitView.addArrangedSubview(webView)
+        contentSplitView.addArrangedSubview(makeLogPanel())
+        view.addSubview(contentSplitView)
 
         NSLayoutConstraint.activate([
             toolbar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
@@ -121,12 +139,91 @@ final class RootViewController: NSViewController {
             separator.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
             separator.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
             separator.topAnchor.constraint(equalTo: toolbar.bottomAnchor),
-            webView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            webView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            webView.topAnchor.constraint(equalTo: separator.bottomAnchor, constant: 1),
-            webView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+            contentSplitView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            contentSplitView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            contentSplitView.topAnchor.constraint(equalTo: separator.bottomAnchor, constant: 1),
+            contentSplitView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         ])
+    }
 
+    private func makeLogPanel() -> NSView {
+        let title = NSTextField(labelWithString: "mitmweb Logs")
+        title.font = .systemFont(ofSize: 11, weight: .semibold)
+        title.textColor = .secondaryLabelColor
+        let clearButton = NSButton(title: "Clear", target: self, action: #selector(clearLogs))
+        clearButton.bezelStyle = .inline
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let header = NSStackView(views: [title, spacer, clearButton])
+        header.spacing = 8
+        header.edgeInsets = NSEdgeInsets(top: 5, left: 10, bottom: 5, right: 10)
+
+        logTextView.isEditable = false
+        logTextView.isSelectable = true
+        logTextView.isRichText = false
+        logTextView.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        logTextView.textColor = .textColor
+        logTextView.backgroundColor = .textBackgroundColor
+        logTextView.textContainerInset = NSSize(width: 8, height: 6)
+        logTextView.isVerticallyResizable = true
+        logTextView.isHorizontallyResizable = false
+        logTextView.autoresizingMask = [.width]
+        logTextView.textContainer?.widthTracksTextView = true
+        logTextView.textContainer?.containerSize = NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude)
+        logScrollView.hasVerticalScroller = true
+        logScrollView.autohidesScrollers = true
+        logScrollView.documentView = logTextView
+        logScrollView.setAccessibilityLabel("mitmweb logs")
+
+        let panel = NSView()
+        header.translatesAutoresizingMaskIntoConstraints = false
+        logScrollView.translatesAutoresizingMaskIntoConstraints = false
+        panel.addSubview(header)
+        panel.addSubview(logScrollView)
+        NSLayoutConstraint.activate([
+            header.topAnchor.constraint(equalTo: panel.topAnchor),
+            header.leadingAnchor.constraint(equalTo: panel.leadingAnchor),
+            header.trailingAnchor.constraint(equalTo: panel.trailingAnchor),
+            logScrollView.topAnchor.constraint(equalTo: header.bottomAnchor),
+            logScrollView.leadingAnchor.constraint(equalTo: panel.leadingAnchor),
+            logScrollView.trailingAnchor.constraint(equalTo: panel.trailingAnchor),
+            logScrollView.bottomAnchor.constraint(equalTo: panel.bottomAnchor)
+        ])
+        return panel
+    }
+
+    @objc private func clearLogs() {
+        logTextView.string = ""
+    }
+
+    private func receiveLogData(_ data: Data) {
+        pendingLogData.append(data)
+        let endIndex: Data.Index
+        if data.isEmpty {
+            endIndex = pendingLogData.endIndex
+        } else if let newlineIndex = pendingLogData.lastIndex(of: 10) {
+            endIndex = pendingLogData.index(after: newlineIndex)
+        } else if pendingLogData.count >= 65_536 {
+            endIndex = pendingLogData.endIndex
+        } else {
+            return
+        }
+        let text = String(decoding: pendingLogData[..<endIndex], as: UTF8.self)
+        pendingLogData.removeSubrange(..<endIndex)
+        guard !text.isEmpty, let storage = logTextView.textStorage else { return }
+        let wasAtBottom = logScrollView.documentVisibleRect.maxY >= logTextView.bounds.maxY - 20
+        storage.append(NSAttributedString(string: text, attributes: [
+            .font: NSFont.monospacedSystemFont(ofSize: 11, weight: .regular),
+            .foregroundColor: NSColor.textColor
+        ]))
+        let overflow = storage.length - 1_000_000
+        if overflow > 0 {
+            let range = (storage.string as NSString).rangeOfComposedCharacterSequences(for: NSRange(location: 0, length: overflow))
+            storage.deleteCharacters(in: range)
+        }
+        if wasAtBottom {
+            logTextView.scrollToEndOfDocument(nil)
+        }
     }
 
     private func restoreConfiguration() {
@@ -171,6 +268,27 @@ final class RootViewController: NSViewController {
             webView.loadHTMLString("<html><body style='font: 14px -apple-system; color: #777'>Starting mitmweb...</body></html>", baseURL: nil)
             let process = Process()
             let token = UUID().uuidString
+            let outputPipe = Pipe()
+            let sessionID = UUID()
+            logSessionID = sessionID
+            pendingLogData.removeAll()
+            process.standardOutput = outputPipe
+            process.standardError = outputPipe
+            var environment = ProcessInfo.processInfo.environment
+            environment["PYTHONUNBUFFERED"] = "1"
+            environment["NO_COLOR"] = "1"
+            environment["TERM"] = "dumb"
+            process.environment = environment
+            outputPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
+                let data = handle.availableData
+                if data.isEmpty {
+                    handle.readabilityHandler = nil
+                }
+                DispatchQueue.main.async {
+                    guard let self, self.logSessionID == sessionID else { return }
+                    self.receiveLogData(data)
+                }
+            }
             process.executableURL = URL(fileURLWithPath: "/opt/homebrew/bin/mitmweb")
             var arguments = ["--web-host", "127.0.0.1", "--web-port", "8081", "--no-web-open-browser", "--set", "web_password=\(token)"]
             if regularModeCheckbox.state == .on {
@@ -196,7 +314,13 @@ final class RootViewController: NSViewController {
                     }
                 }
             }
-            try process.run()
+            do {
+                try process.run()
+            } catch {
+                outputPipe.fileHandleForReading.readabilityHandler = nil
+                receiveLogData(Data("Failed to start mitmweb: \(error.localizedDescription)\n".utf8))
+                throw error
+            }
             mitmwebProcess = process
             webToken = token
             isMitmwebRunning = true
@@ -261,6 +385,16 @@ final class RootViewController: NSViewController {
     private func show(_ error: Error) {
         let alert = NSAlert(error: error)
         alert.runModal()
+    }
+}
+
+extension RootViewController: NSSplitViewDelegate {
+    func splitView(_ splitView: NSSplitView, constrainMinCoordinate proposedMinimumPosition: CGFloat, ofSubviewAt dividerIndex: Int) -> CGFloat {
+        min(120, splitView.bounds.height / 2)
+    }
+
+    func splitView(_ splitView: NSSplitView, constrainMaxCoordinate proposedMaximumPosition: CGFloat, ofSubviewAt dividerIndex: Int) -> CGFloat {
+        max(splitView.bounds.height / 2, splitView.bounds.height - 72)
     }
 }
 
