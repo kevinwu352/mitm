@@ -8,6 +8,7 @@ import Foundation
 struct AppSettings {
     var applicationName = "Runner"
     var logPanelExpanded = true
+    var mapLocalEntries: [MapLocalEntry] = []
 }
 
 struct AppConfiguration {
@@ -18,9 +19,12 @@ struct AppConfiguration {
         directoryURL.appendingPathComponent(".config.yaml")
     }
 
+    var mapLocalDirectoryURL: URL { directoryURL.appendingPathComponent("map-local", isDirectory: true) }
+
     func prepareFiles() throws {
         let fileManager = FileManager.default
         try fileManager.createDirectory(at: directoryURL, withIntermediateDirectories: true)
+        try fileManager.createDirectory(at: mapLocalDirectoryURL, withIntermediateDirectories: true)
 
         if !fileManager.fileExists(atPath: configurationURL.path) {
             try save(AppSettings())
@@ -36,16 +40,17 @@ struct AppConfiguration {
         var settings = AppSettings()
 
         for line in contents.split(whereSeparator: \.isNewline) {
-            let parts = line.split(separator: ":", maxSplits: 1).map(String.init)
-            guard parts.count == 2 else { continue }
-            let key = parts[0].trimmingCharacters(in: .whitespaces)
-            let value = parts[1].trimmingCharacters(in: .whitespaces)
+            guard let separator = line.firstIndex(of: ":") else { continue }
+            let key = String(line[..<separator]).trimmingCharacters(in: .whitespaces)
+            let value = String(line[line.index(after: separator)...]).trimmingCharacters(in: .whitespaces)
 
             switch key {
-            case "application_name":
-                settings.applicationName = unquote(value)
             case "log_panel_expanded":
                 settings.logPanelExpanded = value == "true"
+            case "map_local_entries":
+                if let data = Data(base64Encoded: value), let entries = try? JSONDecoder().decode([MapLocalEntry].self, from: data) {
+                    settings.mapLocalEntries = entries
+                }
             default:
                 continue
             }
@@ -55,24 +60,21 @@ struct AppConfiguration {
     }
 
     func save(_ settings: AppSettings) throws {
-        let escapedName = settings.applicationName
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
-            .replacingOccurrences(of: "\n", with: "\\n")
         let contents = """
-        application_name: "\(escapedName)"
         log_panel_expanded: \(settings.logPanelExpanded)
+        map_local_entries: \(mapLocalEntriesValue(settings.mapLocalEntries))
         """
         try Data(contents.utf8).write(to: configurationURL, options: .atomic)
     }
 
-    private func unquote(_ value: String) -> String {
-        guard value.count >= 2, value.first == "\"", value.last == "\"" else {
-            return value
-        }
-        return String(value.dropFirst().dropLast())
-            .replacingOccurrences(of: "\\n", with: "\n")
-            .replacingOccurrences(of: "\\\"", with: "\"")
-            .replacingOccurrences(of: "\\\\", with: "\\")
+    func saveMapLocalEntries(_ entries: [MapLocalEntry]) throws {
+        var settings = try load()
+        settings.mapLocalEntries = entries
+        try save(settings)
+    }
+
+    private func mapLocalEntriesValue(_ entries: [MapLocalEntry]) -> String {
+        guard let data = try? JSONEncoder().encode(entries) else { return "[]" }
+        return data.base64EncodedString()
     }
 }

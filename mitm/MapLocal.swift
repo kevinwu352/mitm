@@ -1,0 +1,292 @@
+import Cocoa
+
+struct MapLocalEntry: Codable, Equatable {
+    var requestPath: String
+    var fileName: String
+    var enabled: Bool
+}
+
+struct ParsedMapLocalResponse {
+    var requestPath: String
+    var responseBody: String
+}
+
+enum MapLocalParser {
+    static func parse(_ text: String) -> ParsedMapLocalResponse? {
+        let normalized = text.replacingOccurrences(of: "\r\n", with: "\n")
+        let lines = normalized.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        guard let requestIndex = lines.firstIndex(where: { $0.range(of: "^[A-Z]+\\s+\\S+\\s+HTTP/", options: .regularExpression) != nil }) else { return nil }
+        let requestParts = lines[requestIndex].split(separator: " ", maxSplits: 2).map(String.init)
+        guard requestParts.count >= 2, let components = URLComponents(string: requestParts[1]) else { return nil }
+        let responseIndex = lines.indices.dropFirst(requestIndex + 1).first { lines[$0].range(of: "^HTTP/\\d(?:\\.\\d)?\\s+", options: .regularExpression) != nil }
+        guard let responseIndex else { return nil }
+        var bodyStart = responseIndex + 1
+        while bodyStart < lines.count, !lines[bodyStart].isEmpty { bodyStart += 1 }
+        if bodyStart < lines.count { bodyStart += 1 }
+        let body = bodyStart < lines.count ? lines[bodyStart...].joined(separator: "\n") : ""
+        return ParsedMapLocalResponse(requestPath: components.path.isEmpty ? "/" : components.path, responseBody: body)
+    }
+}
+
+final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTableViewDataSource, NSTableViewDelegate {
+    var onEntriesConfirmed: (([MapLocalEntry]) -> Void)?
+    private let configuration: AppConfiguration
+    private var entries: [MapLocalEntry]
+    private var committedEntries: [MapLocalEntry]
+    private var tableView = NSTableView()
+    private var errorLabel = NSTextField(labelWithString: "")
+    private var editorWindowController: MapLocalEditorWindowController?
+    private var originalFileNames: Set<String> = []
+    private var deletedFileNames: Set<String> = []
+
+    init(configuration: AppConfiguration) {
+        self.configuration = configuration
+        self.entries = (try? configuration.load().mapLocalEntries) ?? []
+        self.committedEntries = self.entries
+        self.originalFileNames = Set(self.entries.map(\.fileName))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 430), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        window.title = "Map Local"
+        super.init(window: window)
+        window.delegate = self
+        buildInterface()
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    private func buildInterface() {
+        let content = NSView()
+        let scrollView = NSScrollView()
+        scrollView.hasVerticalScroller = true
+        scrollView.documentView = tableView
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        tableView.addTableColumn(column("Enabled", identifier: "enabled", width: 70))
+        tableView.addTableColumn(column("Request Path", identifier: "path", width: 360))
+        tableView.addTableColumn(column("File", identifier: "file", width: 190))
+        tableView.addTableColumn(column("Delete", identifier: "delete", width: 70))
+        tableView.headerView = NSTableHeaderView()
+        tableView.delegate = self
+        tableView.dataSource = self
+        tableView.doubleAction = #selector(editSelected)
+        tableView.target = self
+        let addButton = NSButton(title: "Add", target: self, action: #selector(addEntry))
+        let confirmButton = NSButton(title: "Confirm", target: self, action: #selector(confirm))
+        let cancelButton = NSButton(title: "Cancel", target: self, action: #selector(cancel))
+        errorLabel.isHidden = true
+        let buttons = NSStackView(views: [addButton, NSView(), errorLabel, confirmButton, cancelButton])
+        buttons.orientation = .horizontal
+        buttons.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(scrollView)
+        content.addSubview(buttons)
+        NSLayoutConstraint.activate([
+            scrollView.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12), scrollView.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12), scrollView.topAnchor.constraint(equalTo: content.topAnchor, constant: 12), scrollView.bottomAnchor.constraint(equalTo: buttons.topAnchor, constant: -12),
+            buttons.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12), buttons.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12), buttons.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12), buttons.heightAnchor.constraint(equalToConstant: 28)
+        ])
+        window?.contentView = content
+        reload()
+    }
+
+    func reloadEntries() {
+        entries = (try? configuration.load().mapLocalEntries) ?? []
+        committedEntries = entries
+        originalFileNames = Set(entries.map(\.fileName))
+        deletedFileNames.removeAll()
+        reload()
+    }
+
+    private func column(_ title: String, identifier: String, width: CGFloat) -> NSTableColumn {
+        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(identifier))
+        column.title = title
+        column.width = width
+        return column
+    }
+
+    private func reload() { tableView.reloadData() }
+
+    func numberOfRows(in tableView: NSTableView) -> Int { entries.count }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        let identifier = tableColumn?.identifier.rawValue ?? ""
+        if identifier == "enabled" {
+            let button = NSButton(checkboxWithTitle: "", target: self, action: #selector(toggleEntry(_:)))
+            button.state = entries[row].enabled ? .on : .off
+            button.tag = row
+            return button
+        }
+        if identifier == "path" || identifier == "file" {
+            let field = NSTextField(labelWithString: identifier == "path" ? entries[row].requestPath : entries[row].fileName)
+            return field
+        }
+        if identifier == "delete" {
+            let button = NSButton(title: "Delete", target: self, action: #selector(deleteEntry(_:)))
+            button.tag = row
+            return button
+        }
+        return nil
+    }
+
+    @objc private func toggleEntry(_ sender: NSButton) {
+        guard entries.indices.contains(sender.tag) else { return }
+        entries[sender.tag].enabled = sender.state == .on
+    }
+
+    @objc private func addEntry() {
+        let controller = MapLocalInputWindowController { [weak self] parsed in
+            guard let self else { return }
+            let fileName = self.makeFileName(for: parsed.requestPath)
+            let entry = MapLocalEntry(requestPath: parsed.requestPath, fileName: fileName, enabled: true)
+            do {
+                try self.writeResponse(parsed.responseBody, to: fileName)
+                self.entries.append(entry)
+                self.committedEntries.append(entry)
+                try self.configuration.saveMapLocalEntries(self.committedEntries)
+                self.originalFileNames.insert(fileName)
+                self.onEntriesConfirmed?(self.committedEntries)
+                self.reload()
+                let entryIndex = self.entries.count - 1
+                DispatchQueue.main.async { self.editEntry(at: entryIndex) }
+            } catch {
+                let alert = NSAlert(error: error)
+                alert.runModal()
+            }
+        }
+        controller.showAsSheet(for: window)
+    }
+
+    @objc private func editSelected() {
+        let row = tableView.clickedRow >= 0 ? tableView.clickedRow : tableView.selectedRow
+        guard entries.indices.contains(row) else { return }
+        editEntry(at: row)
+    }
+
+    private func editEntry(at index: Int) {
+        let original = entries[index]
+        let controller = MapLocalEditorWindowController(entry: original, responseBody: readResponse(fileName: original.fileName)) { [weak self] updated, body in
+            guard let self else { return }
+            do {
+                let fileName = self.makeFileName(for: updated.requestPath, excluding: original.fileName)
+                let savedEntry = MapLocalEntry(requestPath: updated.requestPath, fileName: fileName, enabled: updated.enabled)
+                try self.writeResponse(body, to: fileName)
+                var updatedEntries = self.entries
+                updatedEntries[index] = savedEntry
+                var savedEntries = self.committedEntries
+                if let committedIndex = savedEntries.firstIndex(where: { $0.fileName == original.fileName }) {
+                    savedEntries[committedIndex] = savedEntry
+                    updatedEntries = savedEntries
+                }
+                try self.configuration.saveMapLocalEntries(savedEntries)
+                if fileName != original.fileName {
+                    try? FileManager.default.removeItem(at: self.responseURL(original.fileName))
+                }
+                self.entries = updatedEntries
+                self.committedEntries = savedEntries
+                self.originalFileNames = Set(savedEntries.map(\.fileName))
+                self.onEntriesConfirmed?(savedEntries)
+                self.reload()
+            } catch {
+                let alert = NSAlert(error: error)
+                alert.runModal()
+            }
+        }
+        editorWindowController = controller
+        controller.showAsSheet(for: window)
+    }
+
+    @objc private func deleteEntry(_ sender: NSButton) {
+        guard entries.indices.contains(sender.tag) else { return }
+        let removed = entries.remove(at: sender.tag)
+        deletedFileNames.insert(removed.fileName)
+        reload()
+    }
+
+    private func makeFileName(for path: String) -> String {
+        makeFileName(for: path, excluding: nil)
+    }
+
+    private func makeFileName(for path: String, excluding excludedFileName: String?) -> String {
+        let base = path.split(separator: "/").joined(separator: "_")
+        let safe = base.isEmpty ? "root" : base.replacingOccurrences(of: "[^A-Za-z0-9_-]", with: "_", options: .regularExpression)
+        var fileName = "\(safe).json"
+        var number = 2
+        while (entries.contains(where: { $0.fileName == fileName && fileName != excludedFileName }) || (fileName != excludedFileName && FileManager.default.fileExists(atPath: responseURL(fileName).path))) { fileName = "\(safe)_\(number).json"; number += 1 }
+        return fileName
+    }
+
+    private func responseURL(_ fileName: String) -> URL { configuration.mapLocalDirectoryURL.appendingPathComponent(fileName) }
+    private func writeResponse(_ body: String, to fileName: String) throws {
+        try FileManager.default.createDirectory(at: configuration.mapLocalDirectoryURL, withIntermediateDirectories: true)
+        try Data(body.utf8).write(to: responseURL(fileName), options: .atomic)
+    }
+    private func readResponse(fileName: String) -> String { (try? String(contentsOf: responseURL(fileName), encoding: .utf8)) ?? "" }
+
+    @objc private func confirm() {
+        do {
+            try configuration.saveMapLocalEntries(entries)
+            for fileName in deletedFileNames {
+                try? FileManager.default.removeItem(at: responseURL(fileName))
+            }
+            committedEntries = entries
+            originalFileNames = Set(entries.map(\.fileName))
+            deletedFileNames.removeAll()
+            onEntriesConfirmed?(entries)
+            dismiss()
+        } catch { errorLabel.stringValue = error.localizedDescription; errorLabel.isHidden = false }
+    }
+
+    @objc private func cancel() {
+        deletedFileNames.removeAll()
+        entries = committedEntries
+        reload()
+        dismiss()
+    }
+    private func dismiss() { window?.orderOut(nil) }
+    func windowShouldClose(_ sender: NSWindow) -> Bool { cancel(); return false }
+}
+
+final class MapLocalInputWindowController: NSWindowController {
+    private let completion: (ParsedMapLocalResponse) -> Void
+    private let textView = NSTextView()
+    private let messageLabel = NSTextField(labelWithString: "")
+
+    init(completion: @escaping (ParsedMapLocalResponse) -> Void) {
+        self.completion = completion
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 650, height: 430), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.title = "New Map Local"
+        super.init(window: window)
+        buildInterface()
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    private func buildInterface() {
+        let scroll = NSScrollView(); scroll.hasVerticalScroller = true; scroll.documentView = textView; scroll.translatesAutoresizingMaskIntoConstraints = false
+        let confirm = NSButton(title: "Confirm", target: self, action: #selector(confirmInput)); let cancel = NSButton(title: "Cancel", target: self, action: #selector(cancelInput))
+        let stack = NSStackView(views: [NSView(), messageLabel, confirm, cancel]); stack.translatesAutoresizingMaskIntoConstraints = false
+        let content = NSView(); content.addSubview(scroll); content.addSubview(stack); window?.contentView = content
+        NSLayoutConstraint.activate([scroll.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12), scroll.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12), scroll.topAnchor.constraint(equalTo: content.topAnchor, constant: 12), scroll.bottomAnchor.constraint(equalTo: stack.topAnchor, constant: -12), stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12), stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12), stack.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12), stack.heightAnchor.constraint(equalToConstant: 28)])
+    }
+    func showAsSheet(for parent: NSWindow?) { parent?.beginSheet(window!, completionHandler: nil) }
+    @objc private func confirmInput() { guard let parsed = MapLocalParser.parse(textView.string) else { messageLabel.stringValue = "Could not find request path."; return }; completion(parsed); window?.sheetParent?.endSheet(window!); window?.close() }
+    @objc private func cancelInput() { window?.sheetParent?.endSheet(window!); window?.close() }
+}
+
+final class MapLocalEditorWindowController: NSWindowController {
+    private var entry: MapLocalEntry
+    private let responseBody: String
+    private let completion: (MapLocalEntry, String) -> Void
+    private let pathField = NSTextField()
+    private let bodyView = NSTextView()
+    init(entry: MapLocalEntry, responseBody: String, completion: @escaping (MapLocalEntry, String) -> Void) {
+        self.entry = entry; self.responseBody = responseBody; self.completion = completion
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 400), styleMask: [.titled, .closable], backing: .buffered, defer: false); window.title = "Edit Map Local"
+        super.init(window: window); buildInterface()
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    private func buildInterface() {
+        pathField.stringValue = entry.requestPath; pathField.isBezeled = true; pathField.bezelStyle = .roundedBezel; pathField.translatesAutoresizingMaskIntoConstraints = false
+        let scroll = NSScrollView(); scroll.hasVerticalScroller = true; scroll.documentView = bodyView; scroll.translatesAutoresizingMaskIntoConstraints = false; bodyView.string = responseBody
+        let confirm = NSButton(title: "Confirm", target: self, action: #selector(confirmEdit)); let cancel = NSButton(title: "Cancel", target: self, action: #selector(cancelEdit)); let buttons = NSStackView(views: [NSView(), confirm, cancel]); buttons.translatesAutoresizingMaskIntoConstraints = false
+        let content = NSView(); content.addSubview(pathField); content.addSubview(scroll); content.addSubview(buttons); window?.contentView = content
+        NSLayoutConstraint.activate([pathField.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12), pathField.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12), pathField.topAnchor.constraint(equalTo: content.topAnchor, constant: 12), pathField.heightAnchor.constraint(equalToConstant: 24), scroll.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12), scroll.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12), scroll.topAnchor.constraint(equalTo: pathField.bottomAnchor, constant: 12), scroll.bottomAnchor.constraint(equalTo: buttons.topAnchor, constant: -12), buttons.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12), buttons.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12), buttons.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12), buttons.heightAnchor.constraint(equalToConstant: 28)])
+    }
+    func showAsSheet(for parent: NSWindow?) { parent?.beginSheet(window!, completionHandler: nil) }
+    @objc private func confirmEdit() { entry.requestPath = pathField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines); guard !entry.requestPath.isEmpty else { return }; completion(entry, bodyView.string); window?.sheetParent?.endSheet(window!); window?.close() }
+    @objc private func cancelEdit() { window?.sheetParent?.endSheet(window!); window?.close() }
+}

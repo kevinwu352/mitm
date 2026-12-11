@@ -8,11 +8,9 @@ import WebKit
 
 final class RootViewController: NSViewController {
     private let configuration = AppConfiguration()
-    private var applicationNameSaveTask: DispatchWorkItem?
     var isMitmwebRunning = false
     private var mitmwebProcess: Process?
     private let startStopToolbarItem = NSToolbarItem(itemIdentifier: NSToolbarItem.Identifier("mitm.start-stop"))
-    private let applicationNameField = NSTextField(string: "Runner")
     private let webView = WKWebView()
     private let contentSplitView = NSSplitView()
     private let logPanelView = NSView()
@@ -20,6 +18,9 @@ final class RootViewController: NSViewController {
     private let logTextView = NSTextView()
     private let logPanelToolbarItem = NSToolbarItem(itemIdentifier: NSToolbarItem.Identifier("mitm.log-panel"))
     private let clearLogsToolbarItem = NSToolbarItem(itemIdentifier: NSToolbarItem.Identifier("mitm.clear-logs"))
+    private let mapLocalToolbarItem = NSToolbarItem(itemIdentifier: NSToolbarItem.Identifier("mitm.map-local"))
+    private var mapLocalEntries: [MapLocalEntry] = []
+    private var mapLocalWindowController: MapLocalWindowController?
     private weak var windowToolbar: NSToolbar?
     private var didSetInitialLogHeight = false
     private var isLogPanelCollapsed = false
@@ -84,13 +85,6 @@ final class RootViewController: NSViewController {
         startStopToolbarItem.target = self
         startStopToolbarItem.action = #selector(toggleMitmwebState)
         updateStartStopToolbarItem()
-
-        applicationNameField.placeholderString = "Application name"
-        applicationNameField.isBezeled = true
-        applicationNameField.bezelStyle = .roundedBezel
-        applicationNameField.drawsBackground = true
-        applicationNameField.delegate = self
-        applicationNameField.widthAnchor.constraint(equalToConstant: 160).isActive = true
 
         logTextView.isEditable = false
         logTextView.isSelectable = true
@@ -225,22 +219,13 @@ final class RootViewController: NSViewController {
     private func restoreConfiguration() {
         do {
             let settings = try configuration.load()
-            applicationNameField.stringValue = settings.applicationName
+            mapLocalEntries = settings.mapLocalEntries.filter(\.enabled)
             isLogPanelCollapsed = !settings.logPanelExpanded
             logPanelView.isHidden = isLogPanelCollapsed
             updateLogPanelToolbarItems()
         } catch {
             show(error)
         }
-    }
-
-    private func scheduleApplicationNameSave() {
-        applicationNameSaveTask?.cancel()
-        let task = DispatchWorkItem { [weak self] in
-            self?.saveConfiguration()
-        }
-        applicationNameSaveTask = task
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: task)
     }
 
     @objc private func toggleMitmwebState() {
@@ -291,9 +276,8 @@ final class RootViewController: NSViewController {
             "--mode", "regular"
         ]
 
-        let name = applicationNameField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !name.isEmpty {
-            process.arguments?.append(contentsOf: ["--mode", "local:\(name)"])
+        for entry in mapLocalEntries {
+            process.arguments?.append(contentsOf: ["--map-local", "|\(entry.requestPath)|\(configuration.mapLocalDirectoryURL.appendingPathComponent(entry.fileName).path)"])
         }
 
         process.terminationHandler = { [weak self] process in
@@ -380,13 +364,25 @@ final class RootViewController: NSViewController {
 
     private func saveConfiguration() {
         do {
-            try configuration.save(AppSettings(
-                applicationName: applicationNameField.stringValue,
-                logPanelExpanded: !isLogPanelCollapsed
-            ))
+            var settings = try configuration.load()
+            settings.logPanelExpanded = !isLogPanelCollapsed
+            try configuration.save(settings)
         } catch {
             show(error)
         }
+    }
+
+    private func showMapLocalWindow() {
+        if mapLocalWindowController == nil {
+            mapLocalWindowController = MapLocalWindowController(configuration: configuration)
+        } else {
+            mapLocalWindowController?.reloadEntries()
+        }
+        mapLocalWindowController?.onEntriesConfirmed = { [weak self] entries in
+            self?.mapLocalEntries = entries.filter(\.enabled)
+        }
+        mapLocalWindowController?.showWindow(nil)
+        mapLocalWindowController?.window?.makeKeyAndOrderFront(nil)
     }
 
     private func show(_ error: Error) {
@@ -436,9 +432,9 @@ extension RootViewController: NSToolbarDelegate {
             .flexibleSpace,
             .space,
             .init("mitm.start-stop"),
-            .init("mitm.application-name"),
             .init("mitm.clear-logs"),
-            .init("mitm.log-panel")
+            .init("mitm.log-panel"),
+            .init("mitm.map-local")
         ]
     }
 
@@ -446,10 +442,10 @@ extension RootViewController: NSToolbarDelegate {
         [
             .init("mitm.start-stop"),
             .flexibleSpace,
-            .init("mitm.application-name"),
             .flexibleSpace,
             .init("mitm.clear-logs"),
-            .init("mitm.log-panel")
+            .init("mitm.log-panel"),
+            .init("mitm.map-local")
         ]
     }
 
@@ -457,12 +453,12 @@ extension RootViewController: NSToolbarDelegate {
         switch itemIdentifier.rawValue {
         case "mitm.start-stop":
             return startStopToolbarItem
-        case "mitm.application-name":
-            let item = NSToolbarItem(itemIdentifier: itemIdentifier)
-            item.label = "Application Name"
-            item.view = applicationNameField
-            item.paletteLabel = item.label
-            return item
+        case "mitm.map-local":
+            mapLocalToolbarItem.label = "Map Local"
+            mapLocalToolbarItem.image = NSImage(systemSymbolName: "list.bullet.rectangle", accessibilityDescription: "Map Local")
+            mapLocalToolbarItem.target = self
+            mapLocalToolbarItem.action = #selector(openMapLocal)
+            return mapLocalToolbarItem
         case "mitm.log-panel":
             return logPanelToolbarItem
         case "mitm.clear-logs":
@@ -473,9 +469,6 @@ extension RootViewController: NSToolbarDelegate {
     }
 }
 
-extension RootViewController: NSTextFieldDelegate {
-    func controlTextDidChange(_ notification: Notification) {
-        guard notification.object as? NSTextField === applicationNameField else { return }
-        scheduleApplicationNameSave()
-    }
+extension RootViewController {
+    @objc private func openMapLocal() { showMapLocalWindow() }
 }
