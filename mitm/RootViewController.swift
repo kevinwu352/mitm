@@ -11,7 +11,7 @@ final class RootViewController: NSViewController {
     private var applicationNameSaveTask: DispatchWorkItem?
     var isMitmwebRunning = false
     private var mitmwebProcess: Process?
-    private let startStopButton = NSButton()
+    private let startStopToolbarItem = NSToolbarItem(itemIdentifier: NSToolbarItem.Identifier("mitm.start-stop"))
     private let regularModeCheckbox = NSButton(checkboxWithTitle: "Regular", target: nil, action: nil)
     private let localModeCheckbox = NSButton(checkboxWithTitle: "Local", target: nil, action: nil)
     private let applicationNameField = NSTextField(string: "Runner")
@@ -107,13 +107,10 @@ final class RootViewController: NSViewController {
     }
 
     private func configureControls() {
-        startStopButton.title = ""
-        startStopButton.imagePosition = .imageOnly
-        startStopButton.setButtonType(.momentaryPushIn)
-        startStopButton.target = self
-        startStopButton.action = #selector(toggleMitmwebState)
-        startStopButton.setAccessibilityLabel("Start mitmweb")
-        updateStartStopButton()
+        startStopToolbarItem.isNavigational = true
+        startStopToolbarItem.target = self
+        startStopToolbarItem.action = #selector(toggleMitmwebState)
+        updateStartStopToolbarItem()
 
         regularModeCheckbox.target = self
         regularModeCheckbox.action = #selector(modeChanged(_:))
@@ -357,7 +354,7 @@ final class RootViewController: NSViewController {
                 self.mitmwebProcess = nil
                 self.isMitmwebRunning = false
                 self.webToken = nil
-                self.updateStartStopButton()
+                self.updateStartStopToolbarItem()
                 if unexpectedExit {
                     self.webView.loadHTMLString(
                         "<html><body>mitmweb exited with status \(process.terminationStatus). Check that port 8081 is available.</body></html>",
@@ -372,7 +369,7 @@ final class RootViewController: NSViewController {
             mitmwebProcess = process
             webToken = token
             isMitmwebRunning = true
-            updateStartStopButton()
+            updateStartStopToolbarItem()
             loadMitmwebWhenReady()
         } catch {
             outputPipe.fileHandleForReading.readabilityHandler = nil
@@ -420,15 +417,16 @@ final class RootViewController: NSViewController {
 
         isMitmwebRunning = false
         mitmwebProcess.terminate()
-        updateStartStopButton()
+        updateStartStopToolbarItem()
     }
 
-    private func updateStartStopButton() {
+    private func updateStartStopToolbarItem() {
         let symbolName = isMitmwebRunning ? "stop.fill" : "play.fill"
         let actionName = isMitmwebRunning ? "Stop" : "Start"
-        startStopButton.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: actionName)
-        startStopButton.toolTip = "\(actionName) mitmweb"
-        startStopButton.setAccessibilityLabel("\(actionName) mitmweb")
+        startStopToolbarItem.label = "\(actionName) mitmweb"
+        startStopToolbarItem.paletteLabel = startStopToolbarItem.label
+        startStopToolbarItem.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: startStopToolbarItem.label)
+        startStopToolbarItem.toolTip = startStopToolbarItem.label
     }
 
     private func saveConfiguration() {
@@ -514,13 +512,11 @@ extension RootViewController: NSToolbarDelegate {
 
     func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier itemIdentifier: NSToolbarItem.Identifier, willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
         switch itemIdentifier.rawValue {
-        case "mitm.start-stop", "mitm.regular-mode", "mitm.local-mode", "mitm.application-name":
+        case "mitm.start-stop":
+            return startStopToolbarItem
+        case "mitm.regular-mode", "mitm.local-mode", "mitm.application-name":
             let item = NSToolbarItem(itemIdentifier: itemIdentifier)
             switch itemIdentifier.rawValue {
-            case "mitm.start-stop":
-                item.isNavigational = true
-                item.label = "Start or Stop mitmweb"
-                item.view = startStopButton
             case "mitm.regular-mode":
                 item.label = "Regular Mode"
                 item.view = regularModeCheckbox
