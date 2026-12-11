@@ -32,11 +32,12 @@ final class RootViewController: NSViewController {
     private var webToken: String?
 
     private var collapsedDividerPosition: CGFloat {
-        0
+        max(0, contentSplitView.bounds.height - contentSplitView.dividerThickness)
     }
 
     private func setLogPanelHeight(_ height: CGFloat) {
-        contentSplitView.setPosition(max(0, height), ofDividerAt: 0)
+        let availableHeight = max(0, contentSplitView.bounds.height - contentSplitView.dividerThickness)
+        contentSplitView.setPosition(max(0, availableHeight - height), ofDividerAt: 0)
     }
 
     override func loadView() {
@@ -99,6 +100,7 @@ final class RootViewController: NSViewController {
 
         guard !didSetInitialLogHeight else { return }
         didSetInitialLogHeight = true
+        expandedLogPanelHeight = max(0, contentSplitView.bounds.height - contentSplitView.dividerThickness) / 2
         setLogPanelHeight(expandedLogPanelHeight)
     }
 
@@ -127,6 +129,8 @@ final class RootViewController: NSViewController {
         logTextView.textColor = .textColor
         logTextView.backgroundColor = .textBackgroundColor
         logTextView.textContainerInset = NSSize(width: 8, height: 6)
+        logTextView.minSize = .zero
+        logTextView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         logTextView.isVerticallyResizable = true
         logTextView.isHorizontallyResizable = false
         logTextView.autoresizingMask = [.width]
@@ -134,8 +138,10 @@ final class RootViewController: NSViewController {
         logTextView.textContainer?.containerSize = NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude)
 
         logScrollView.hasVerticalScroller = true
+        logScrollView.hasHorizontalScroller = false
         logScrollView.autohidesScrollers = true
         logScrollView.documentView = logTextView
+        logTextView.frame = logScrollView.contentView.bounds
         logScrollView.setAccessibilityLabel("mitmweb logs")
     }
 
