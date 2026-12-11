@@ -10,6 +10,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let configuration = AppConfiguration()
     private var mainWindow: NSWindow?
     private var statusItem: NSStatusItem?
+    private var isShowingMainWindow = false
     private var isWaitingForMitmwebToStop = false
     private var terminationTimeout: DispatchWorkItem?
 
@@ -40,6 +41,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         guard sender === mainWindow else { return true }
+        isShowingMainWindow = false
         sender.orderOut(nil)
         NSApp.setActivationPolicy(.accessory)
         return false
@@ -60,16 +62,34 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc private func showMainWindow() {
         guard let mainWindow else { return }
+        let previousApplication = NSWorkspace.shared.frontmostApplication
+        isShowingMainWindow = true
         NSApp.setActivationPolicy(.regular)
-        DispatchQueue.main.async {
-            NSApp.unhide(nil)
-            NSApp.activate()
-            if mainWindow.isMiniaturized {
-                mainWindow.deminiaturize(nil)
-            }
-            mainWindow.makeKeyAndOrderFront(nil)
-            mainWindow.makeMain()
+        NSApp.unhide(nil)
+        if mainWindow.isMiniaturized {
+            mainWindow.deminiaturize(nil)
         }
+        mainWindow.makeKeyAndOrderFront(nil)
+
+        if let previousApplication, previousApplication.processIdentifier != ProcessInfo.processInfo.processIdentifier {
+            NSRunningApplication.current.activate(from: previousApplication, options: [.activateAllWindows])
+        } else {
+            NSApp.activate()
+        }
+        if NSApp.isActive {
+            focusMainWindow()
+        }
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        guard isShowingMainWindow else { return }
+        focusMainWindow()
+    }
+
+    private func focusMainWindow() {
+        mainWindow?.makeKeyAndOrderFront(nil)
+        mainWindow?.makeMain()
+        isShowingMainWindow = false
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
