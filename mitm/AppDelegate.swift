@@ -61,11 +61,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc private func showMainWindow() {
         guard let mainWindow else { return }
         NSApp.setActivationPolicy(.regular)
-        if mainWindow.isMiniaturized {
-            mainWindow.deminiaturize(nil)
+        DispatchQueue.main.async {
+            NSApp.unhide(nil)
+            NSApp.activate()
+            if mainWindow.isMiniaturized {
+                mainWindow.deminiaturize(nil)
+            }
+            mainWindow.makeKeyAndOrderFront(nil)
+            mainWindow.makeMain()
         }
-        mainWindow.makeKeyAndOrderFront(nil)
-        NSApp.activate()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
