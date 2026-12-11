@@ -164,15 +164,22 @@ final class RootViewController: NSViewController {
         let title = NSTextField(labelWithString: "mitmweb Logs")
         title.font = .systemFont(ofSize: 11, weight: .semibold)
         title.textColor = .secondaryLabelColor
-        let clearButton = NSButton(title: "Clear", target: self, action: #selector(clearLogs))
-        clearButton.bezelStyle = .inline
+        let trashImage = NSImage(systemSymbolName: "trash", accessibilityDescription: "Clear logs")?
+            .withSymbolConfiguration(.init(paletteColors: [.systemGray]))
+        trashImage?.isTemplate = false
+        let clearButton = NSButton(title: "", target: self, action: #selector(clearLogs))
+        clearButton.image = trashImage
+        clearButton.imagePosition = .imageOnly
+        clearButton.bezelStyle = .toolbar
+        clearButton.toolTip = "Clear logs"
+        clearButton.setAccessibilityLabel("Clear logs")
         toggleLogsButton.target = self
         toggleLogsButton.action = #selector(toggleLogPanel)
         updateLogPanelButton()
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
         let header = logHeader
-        [title, spacer, toggleLogsButton, clearButton].forEach { header.addArrangedSubview($0) }
+        [title, spacer, clearButton, toggleLogsButton].forEach { header.addArrangedSubview($0) }
         header.spacing = 8
         header.edgeInsets = NSEdgeInsets(top: 5, left: 10, bottom: 5, right: 10)
 
@@ -228,8 +235,12 @@ final class RootViewController: NSViewController {
     }
 
     private func updateLogPanelButton() {
-        let title = isLogPanelCollapsed ? "打开" : "收起"
-        toggleLogsButton.title = title
+        let symbolName = isLogPanelCollapsed ? "rectangle.bottomthird.inset.filled" : "rectangle.bottomthird.inset.filled"
+        toggleLogsButton.title = ""
+        toggleLogsButton.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)
+        toggleLogsButton.imagePosition = .imageOnly
+        toggleLogsButton.bezelStyle = .toolbar
+        toggleLogsButton.contentTintColor = isLogPanelCollapsed ? .secondaryLabelColor : .controlAccentColor
         toggleLogsButton.toolTip = isLogPanelCollapsed ? "Show mitmweb logs" : "Hide mitmweb logs"
         toggleLogsButton.setAccessibilityLabel(toggleLogsButton.toolTip)
     }
