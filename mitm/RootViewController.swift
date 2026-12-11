@@ -4,16 +4,21 @@
 //
 
 import Cocoa
+import WebKit
 
 final class RootViewController: NSViewController {
     private let configuration = AppConfiguration()
     private var applicationNameSaveTask: DispatchWorkItem?
     private var isMitmwebRunning = false
+    private var mitmwebProcess: Process?
     private let startStopButton = NSButton()
     private let regularModeCheckbox = NSButton(checkboxWithTitle: "Regular", target: nil, action: nil)
     private let localModeCheckbox = NSButton(checkboxWithTitle: "Local", target: nil, action: nil)
     private let applicationNameField = NSTextField(string: "Runner")
+    private let webView = WKWebView()
     private var clickOutsideMonitor: Any?
+    private var terminationObserver: NSObjectProtocol?
+    private var webToken: String?
 
     override func loadView() {
         view = NSView(frame: NSRect(x: 0, y: 0, width: 760, height: 440))
@@ -27,6 +32,15 @@ final class RootViewController: NSViewController {
 
     override func viewDidAppear() {
         super.viewDidAppear()
+        if terminationObserver == nil {
+            terminationObserver = NotificationCenter.default.addObserver(
+                forName: NSApplication.willTerminateNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                self?.stopMitmweb()
+            }
+        }
         guard clickOutsideMonitor == nil else { return }
         clickOutsideMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
             guard let self,
@@ -96,6 +110,8 @@ final class RootViewController: NSViewController {
 
         view.addSubview(toolbar)
         view.addSubview(separator)
+        webView.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(webView)
 
         NSLayoutConstraint.activate([
             toolbar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
@@ -104,8 +120,13 @@ final class RootViewController: NSViewController {
             toolbar.heightAnchor.constraint(equalToConstant: 64),
             separator.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
             separator.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
-            separator.topAnchor.constraint(equalTo: toolbar.bottomAnchor)
+            separator.topAnchor.constraint(equalTo: toolbar.bottomAnchor),
+            webView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            webView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            webView.topAnchor.constraint(equalTo: separator.bottomAnchor, constant: 1),
+            webView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         ])
+
     }
 
     private func restoreConfiguration() {
@@ -136,8 +157,83 @@ final class RootViewController: NSViewController {
     }
 
     @objc private func toggleMitmwebState() {
-        isMitmwebRunning.toggle()
-        updateStartStopButton()
+        if let mitmwebProcess {
+            guard isMitmwebRunning else { return }
+            isMitmwebRunning = false
+            webToken = nil
+            if mitmwebProcess.isRunning { mitmwebProcess.terminate() }
+            webView.loadHTMLString("<html><body>mitmweb stopped.</body></html>", baseURL: nil)
+            updateStartStopButton()
+            return
+        }
+
+        do {
+            webView.loadHTMLString("<html><body style='font: 14px -apple-system; color: #777'>Starting mitmweb...</body></html>", baseURL: nil)
+            let process = Process()
+            let token = UUID().uuidString
+            process.executableURL = URL(fileURLWithPath: "/opt/homebrew/bin/mitmweb")
+            var arguments = ["--web-host", "127.0.0.1", "--web-port", "8081", "--no-web-open-browser", "--set", "web_password=\(token)"]
+            if regularModeCheckbox.state == .on {
+                arguments += ["--mode", "regular"]
+            }
+            if localModeCheckbox.state == .on {
+                let name = applicationNameField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                arguments += ["--mode", name.isEmpty ? "local" : "local:\(name)"]
+            } else if regularModeCheckbox.state != .on {
+                arguments += ["--mode", "regular"]
+            }
+            process.arguments = arguments
+            process.terminationHandler = { [weak self] process in
+                DispatchQueue.main.async {
+                    guard let self, self.mitmwebProcess === process else { return }
+                    let unexpectedExit = self.isMitmwebRunning
+                    self.mitmwebProcess = nil
+                    self.isMitmwebRunning = false
+                    self.webToken = nil
+                    self.updateStartStopButton()
+                    if unexpectedExit {
+                        self.webView.loadHTMLString("<html><body style='font: 14px -apple-system; color: #b42318'>mitmweb exited with status \(process.terminationStatus). Check that port 8081 is available.</body></html>", baseURL: nil)
+                    }
+                }
+            }
+            try process.run()
+            mitmwebProcess = process
+            webToken = token
+            isMitmwebRunning = true
+            updateStartStopButton()
+            loadMitmwebWhenReady()
+        } catch {
+            show(error)
+        }
+    }
+
+    private func loadMitmwebWhenReady(attempt: Int = 0) {
+        guard isMitmwebRunning else { return }
+        guard let token = webToken,
+              let url = URL(string: "http://127.0.0.1:8081/?token=\(token)") else { return }
+        guard attempt < 40 else {
+            webView.loadHTMLString("<html><body style='font: 14px -apple-system; color: #b42318'>mitmweb did not become ready on port 8081.</body></html>", baseURL: nil)
+            return
+        }
+
+        URLSession.shared.dataTask(with: url) { [weak self] _, response, _ in
+            DispatchQueue.main.async {
+                guard let self, self.isMitmwebRunning, self.webToken == token else { return }
+                if (response as? HTTPURLResponse)?.statusCode == 200 {
+                    self.webView.load(URLRequest(url: url))
+                } else {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                        self.loadMitmwebWhenReady(attempt: attempt + 1)
+                    }
+                }
+            }
+        }.resume()
+    }
+
+    func stopMitmweb() {
+        if let mitmwebProcess, mitmwebProcess.isRunning {
+            mitmwebProcess.terminate()
+        }
     }
 
     private func updateStartStopButton() {
