@@ -19,7 +19,15 @@ final class RootViewController: NSViewController {
     private let contentSplitView = NSSplitView()
     private let logScrollView = NSScrollView()
     private let logTextView = NSTextView()
+    private let toggleLogsButton = NSButton()
+    private let logHeader = NSStackView()
     private var didSetInitialLogHeight = false
+    private var isLogPanelCollapsed = false
+    private var expandedLogPanelHeight: CGFloat = 150
+
+    private var collapsedDividerPosition: CGFloat {
+        max(0, contentSplitView.bounds.height - logHeader.fittingSize.height - contentSplitView.dividerThickness)
+    }
     private var logSessionID = UUID()
     private var pendingLogData = Data()
     private var clickOutsideMonitor: Any?
@@ -74,6 +82,12 @@ final class RootViewController: NSViewController {
 
     override func viewDidLayout() {
         super.viewDidLayout()
+        if isLogPanelCollapsed {
+            if abs(webView.frame.height - collapsedDividerPosition) > 0.5 {
+                contentSplitView.setPosition(collapsedDividerPosition, ofDividerAt: 0)
+            }
+            return
+        }
         guard !didSetInitialLogHeight, contentSplitView.bounds.height > 0 else { return }
         didSetInitialLogHeight = true
         contentSplitView.setPosition(max(120, contentSplitView.bounds.height - 150), ofDividerAt: 0)
@@ -152,9 +166,13 @@ final class RootViewController: NSViewController {
         title.textColor = .secondaryLabelColor
         let clearButton = NSButton(title: "Clear", target: self, action: #selector(clearLogs))
         clearButton.bezelStyle = .inline
+        toggleLogsButton.target = self
+        toggleLogsButton.action = #selector(toggleLogPanel)
+        updateLogPanelButton()
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let header = NSStackView(views: [title, spacer, clearButton])
+        let header = logHeader
+        [title, spacer, toggleLogsButton, clearButton].forEach { header.addArrangedSubview($0) }
         header.spacing = 8
         header.edgeInsets = NSEdgeInsets(top: 5, left: 10, bottom: 5, right: 10)
 
@@ -194,6 +212,26 @@ final class RootViewController: NSViewController {
 
     @objc private func clearLogs() {
         logTextView.string = ""
+    }
+
+    @objc private func toggleLogPanel() {
+        if !isLogPanelCollapsed {
+            expandedLogPanelHeight = contentSplitView.arrangedSubviews[1].frame.height
+        }
+        isLogPanelCollapsed.toggle()
+        logScrollView.isHidden = isLogPanelCollapsed
+        contentSplitView.setPosition(
+            isLogPanelCollapsed ? collapsedDividerPosition : max(120, contentSplitView.bounds.height - expandedLogPanelHeight - contentSplitView.dividerThickness),
+            ofDividerAt: 0
+        )
+        updateLogPanelButton()
+    }
+
+    private func updateLogPanelButton() {
+        let title = isLogPanelCollapsed ? "打开" : "收起"
+        toggleLogsButton.title = title
+        toggleLogsButton.toolTip = isLogPanelCollapsed ? "Show mitmweb logs" : "Hide mitmweb logs"
+        toggleLogsButton.setAccessibilityLabel(toggleLogsButton.toolTip)
     }
 
     private func receiveLogData(_ data: Data) {
@@ -390,11 +428,11 @@ final class RootViewController: NSViewController {
 
 extension RootViewController: NSSplitViewDelegate {
     func splitView(_ splitView: NSSplitView, constrainMinCoordinate proposedMinimumPosition: CGFloat, ofSubviewAt dividerIndex: Int) -> CGFloat {
-        min(120, splitView.bounds.height / 2)
+        isLogPanelCollapsed ? collapsedDividerPosition : min(120, splitView.bounds.height / 2)
     }
 
     func splitView(_ splitView: NSSplitView, constrainMaxCoordinate proposedMaximumPosition: CGFloat, ofSubviewAt dividerIndex: Int) -> CGFloat {
-        max(splitView.bounds.height / 2, splitView.bounds.height - 72)
+        isLogPanelCollapsed ? collapsedDividerPosition : max(splitView.bounds.height / 2, splitView.bounds.height - 72)
     }
 }
 
