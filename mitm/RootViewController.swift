@@ -39,8 +39,6 @@ final class RootViewController: NSViewController {
         applicationNameField.placeholderString = "Application name"
         applicationNameField.alignment = .left
         applicationNameField.delegate = self
-        applicationNameField.target = self
-        applicationNameField.action = #selector(applicationNameChanged(_:))
         applicationNameField.setContentHuggingPriority(.defaultLow, for: .horizontal)
         applicationNameField.widthAnchor.constraint(equalToConstant: 150).isActive = true
         applicationNameField.isEnabled = localModeCheckbox.state == .on
@@ -95,9 +93,10 @@ final class RootViewController: NSViewController {
         saveConfiguration()
     }
 
-    @objc private func applicationNameChanged(_ sender: NSTextField) {
+    private func scheduleApplicationNameSave() {
         applicationNameSaveTask?.cancel()
         let task = DispatchWorkItem { [weak self] in
+            self?.applicationNameSaveTask = nil
             self?.saveConfiguration()
         }
         applicationNameSaveTask = task
@@ -123,9 +122,8 @@ final class RootViewController: NSViewController {
 }
 
 extension RootViewController: NSTextFieldDelegate {
-    func controlTextDidEndEditing(_ notification: Notification) {
-        applicationNameSaveTask?.cancel()
-        applicationNameSaveTask = nil
-        saveConfiguration()
+    func controlTextDidChange(_ notification: Notification) {
+        guard notification.object as? NSTextField === applicationNameField else { return }
+        scheduleApplicationNameSave()
     }
 }
