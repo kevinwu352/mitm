@@ -165,7 +165,10 @@ final class RootViewController: NSViewController {
     }
 
     private func configureWindowToolbar() {
-        guard let window = view.window, window.toolbar == nil else { return }
+        guard let window = view.window else { return }
+        window.titleVisibility = .hidden
+        window.toolbarStyle = .unifiedCompact
+        guard window.toolbar == nil else { return }
 
         let toolbar = NSToolbar(identifier: NSToolbar.Identifier("mitm.main-toolbar"))
         toolbar.delegate = self
@@ -477,21 +480,21 @@ extension RootViewController: NSToolbarDelegate {
             .init("mitm.regular-mode"),
             .init("mitm.local-mode"),
             .init("mitm.application-name"),
-            .init("mitm.log-panel"),
-            .init("mitm.clear-logs")
+            .init("mitm.clear-logs"),
+            .init("mitm.log-panel")
         ]
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         [
             .init("mitm.start-stop"),
-            .space,
+            .flexibleSpace,
             .init("mitm.regular-mode"),
             .init("mitm.local-mode"),
             .init("mitm.application-name"),
             .flexibleSpace,
-            .init("mitm.log-panel"),
-            .init("mitm.clear-logs")
+            .init("mitm.clear-logs"),
+            .init("mitm.log-panel")
         ]
     }
 
@@ -501,6 +504,7 @@ extension RootViewController: NSToolbarDelegate {
             let item = NSToolbarItem(itemIdentifier: itemIdentifier)
             switch itemIdentifier.rawValue {
             case "mitm.start-stop":
+                item.isNavigational = true
                 item.label = "Start or Stop mitmweb"
                 item.view = startStopButton
             case "mitm.regular-mode":
