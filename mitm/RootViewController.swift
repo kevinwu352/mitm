@@ -451,6 +451,10 @@ final class RootViewController: NSViewController {
 }
 
 extension RootViewController: NSSplitViewDelegate {
+    func splitView(_ splitView: NSSplitView, shouldHideDividerAt dividerIndex: Int) -> Bool {
+        true
+    }
+
     func splitView(_ splitView: NSSplitView, resizeSubviewsWithOldSize oldSize: NSSize) {
         if isLogPanelCollapsed {
             webView.frame = splitView.bounds
