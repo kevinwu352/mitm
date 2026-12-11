@@ -199,6 +199,7 @@ final class RootViewController: NSViewController {
 
     @objc private func clearLogs() {
         logTextView.string = ""
+        windowToolbar?.validateVisibleItems()
     }
 
     @objc private func toggleLogPanel() {
@@ -248,6 +249,7 @@ final class RootViewController: NSViewController {
         }
 
         if shouldScrollToEnd { logTextView.scrollToEndOfDocument(nil) }
+        windowToolbar?.validateVisibleItems()
     }
 
     private func restoreConfiguration() {
@@ -454,6 +456,15 @@ extension RootViewController: NSSplitViewDelegate {
         if isLogPanelCollapsed { return collapsedDividerPosition }
         let availableHeight = max(0, splitView.bounds.height - splitView.dividerThickness)
         return max(72, availableHeight - 120)
+    }
+}
+
+extension RootViewController: NSToolbarItemValidation {
+    func validateToolbarItem(_ item: NSToolbarItem) -> Bool {
+        if item.itemIdentifier == clearLogsToolbarItem.itemIdentifier {
+            return !isLogPanelCollapsed && !logTextView.string.isEmpty
+        }
+        return true
     }
 }
 
