@@ -7,6 +7,7 @@ import Cocoa
 
 final class ViewController: NSViewController {
     private let configuration = AppConfiguration()
+    private var applicationNameSaveTask: DispatchWorkItem?
     private let startStopButton = NSButton()
     private let regularModeCheckbox = NSButton(checkboxWithTitle: "Regular", target: nil, action: nil)
     private let localModeCheckbox = NSButton(checkboxWithTitle: "Local", target: nil, action: nil)
@@ -38,6 +39,8 @@ final class ViewController: NSViewController {
         applicationNameField.placeholderString = "Application name"
         applicationNameField.alignment = .left
         applicationNameField.delegate = self
+        applicationNameField.target = self
+        applicationNameField.action = #selector(applicationNameChanged(_:))
         applicationNameField.setContentHuggingPriority(.defaultLow, for: .horizontal)
         applicationNameField.widthAnchor.constraint(equalToConstant: 150).isActive = true
         applicationNameField.isEnabled = localModeCheckbox.state == .on
@@ -92,6 +95,15 @@ final class ViewController: NSViewController {
         saveConfiguration()
     }
 
+    @objc private func applicationNameChanged(_ sender: NSTextField) {
+        applicationNameSaveTask?.cancel()
+        let task = DispatchWorkItem { [weak self] in
+            self?.saveConfiguration()
+        }
+        applicationNameSaveTask = task
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: task)
+    }
+
     private func saveConfiguration() {
         do {
             try configuration.save(AppSettings(
@@ -112,6 +124,8 @@ final class ViewController: NSViewController {
 
 extension ViewController: NSTextFieldDelegate {
     func controlTextDidEndEditing(_ notification: Notification) {
+        applicationNameSaveTask?.cancel()
+        applicationNameSaveTask = nil
         saveConfiguration()
     }
 }
