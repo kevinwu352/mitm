@@ -12,6 +12,7 @@ final class RootViewController: NSViewController {
     private let regularModeCheckbox = NSButton(checkboxWithTitle: "Regular", target: nil, action: nil)
     private let localModeCheckbox = NSButton(checkboxWithTitle: "Local", target: nil, action: nil)
     private let applicationNameField = NSTextField(string: "Runner")
+    private var clickOutsideMonitor: Any?
 
     override func loadView() {
         view = NSView(frame: NSRect(x: 0, y: 0, width: 760, height: 440))
@@ -21,6 +22,33 @@ final class RootViewController: NSViewController {
         configureControls()
         buildLayout()
         restoreConfiguration()
+    }
+
+    override func viewDidAppear() {
+        super.viewDidAppear()
+        guard clickOutsideMonitor == nil else { return }
+        clickOutsideMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+            guard let self,
+                  let window = self.view.window,
+                  event.window === window,
+                  let fieldEditor = window.firstResponder as? NSTextView,
+                  fieldEditor.delegate === self.applicationNameField,
+                  let hitView = window.contentView?.hitTest(event.locationInWindow),
+                  !hitView.isDescendant(of: self.applicationNameField) else {
+                return event
+            }
+
+            window.makeFirstResponder(nil)
+            return event
+        }
+    }
+
+    override func viewWillDisappear() {
+        super.viewWillDisappear()
+        if let clickOutsideMonitor {
+            NSEvent.removeMonitor(clickOutsideMonitor)
+            self.clickOutsideMonitor = nil
+        }
     }
 
     private func configureControls() {
