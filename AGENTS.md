@@ -4,3 +4,9 @@
 - Follow Apple's macOS Human Interface Guidelines and standard macOS interaction conventions.
 - Prefer standard system controls and behaviors over custom controls or novel interaction patterns.
 - Keep layouts, resizing, scrolling, keyboard behavior, accessibility, and window integration consistent with native macOS apps.
+- Use only the simplest standard system controls, with their default appearance and interaction behavior.
+- Do not write styling code or add styling in Interface Builder, assets, HTML, or CSS. Do not customize fonts, colors, backgrounds, borders, corner radii, shadows, materials, control sizes, padding, or toolbar appearance.
+- Do not add custom drawing, custom visual controls, appearance subclasses, or event interception that replaces standard control interactions.
+- Keep only layout and sizing needed for usable placement, resizing, and scrolling. Content, labels, accessibility descriptions, and system symbols that identify actions are allowed; do not style them.
+- Use standard NSToolbarItem actions for toolbar buttons. Embed standard system controls only when the item requires input, such as an NSTextField.
+- Preserve the system appearance of application-owned WebKit status pages. Do not inject styles into the mitmweb interface.

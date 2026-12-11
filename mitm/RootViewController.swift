@@ -26,7 +26,6 @@ final class RootViewController: NSViewController {
     private var expandedLogPanelHeight: CGFloat = 150
     private var logSessionID = UUID()
     private var pendingLogData = Data()
-    private var clickOutsideMonitor: Any?
     private var terminationObserver: NSObjectProtocol?
     private var webToken: String?
 
@@ -61,29 +60,6 @@ final class RootViewController: NSViewController {
             }
         }
 
-        guard clickOutsideMonitor == nil else { return }
-        clickOutsideMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
-            guard let self,
-                  let window = self.view.window,
-                  event.window === window,
-                  let fieldEditor = window.firstResponder as? NSTextView,
-                  fieldEditor.delegate === self.applicationNameField,
-                  let hitView = window.contentView?.hitTest(event.locationInWindow),
-                  !hitView.isDescendant(of: self.applicationNameField) else {
-                return event
-            }
-
-            window.makeFirstResponder(nil)
-            return event
-        }
-    }
-
-    override func viewWillDisappear() {
-        super.viewWillDisappear()
-        if let clickOutsideMonitor {
-            NSEvent.removeMonitor(clickOutsideMonitor)
-            self.clickOutsideMonitor = nil
-        }
     }
 
     override func viewDidLayout() {
@@ -105,7 +81,6 @@ final class RootViewController: NSViewController {
     }
 
     private func configureControls() {
-        startStopToolbarItem.isNavigational = true
         startStopToolbarItem.target = self
         startStopToolbarItem.action = #selector(toggleMitmwebState)
         updateStartStopToolbarItem()
@@ -117,11 +92,6 @@ final class RootViewController: NSViewController {
         logTextView.isEditable = false
         logTextView.isSelectable = true
         logTextView.isRichText = false
-        logTextView.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-        logTextView.textColor = .textColor
-        logTextView.backgroundColor = .windowBackgroundColor
-        logTextView.drawsBackground = false
-        logTextView.textContainerInset = NSSize(width: 8, height: 6)
         logTextView.minSize = .zero
         logTextView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         logTextView.isVerticallyResizable = true
@@ -131,8 +101,6 @@ final class RootViewController: NSViewController {
         logTextView.textContainer?.containerSize = NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude)
 
         logScrollView.hasVerticalScroller = true
-        logScrollView.drawsBackground = false
-        logScrollView.backgroundColor = .windowBackgroundColor
         logScrollView.hasHorizontalScroller = false
         logScrollView.autohidesScrollers = true
         logScrollView.documentView = logTextView
@@ -142,7 +110,6 @@ final class RootViewController: NSViewController {
 
     private func buildLayout() {
         contentSplitView.isVertical = false
-        contentSplitView.dividerStyle = .thin
         contentSplitView.delegate = self
         contentSplitView.translatesAutoresizingMaskIntoConstraints = false
         contentSplitView.addArrangedSubview(webView)
@@ -169,14 +136,10 @@ final class RootViewController: NSViewController {
 
     private func configureWindowToolbar() {
         guard let window = view.window else { return }
-        window.titleVisibility = .hidden
-        window.toolbarStyle = .unifiedCompact
         guard window.toolbar == nil else { return }
 
         let toolbar = NSToolbar(identifier: NSToolbar.Identifier("mitm.main-toolbar"))
         toolbar.delegate = self
-        toolbar.displayMode = .iconOnly
-        toolbar.allowsUserCustomization = false
         window.toolbar = toolbar
         windowToolbar = toolbar
         updateLogPanelToolbarItems()
@@ -242,10 +205,7 @@ final class RootViewController: NSViewController {
         guard !text.isEmpty, let storage = logTextView.textStorage else { return }
 
         let shouldScrollToEnd = logScrollView.documentVisibleRect.maxY >= logTextView.bounds.maxY - 20
-        storage.append(NSAttributedString(string: text, attributes: [
-            .font: NSFont.monospacedSystemFont(ofSize: 11, weight: .regular),
-            .foregroundColor: NSColor.textColor
-        ]))
+        storage.replaceCharacters(in: NSRange(location: storage.length, length: 0), with: text)
 
         if storage.length > 1_000_000 {
             let excessLength = storage.length - 1_000_000
