@@ -9,4 +9,5 @@
 - Do not add custom drawing, custom visual controls, appearance subclasses, or event interception that replaces standard control interactions.
 - Keep only layout and sizing needed for usable placement, resizing, and scrolling. Content, labels, accessibility descriptions, and system symbols that identify actions are allowed; do not style them.
 - Use standard NSToolbarItem actions for toolbar buttons. Embed standard system controls only when the item requires input, such as an NSTextField.
+- Exception: use the system toolbar's icon-only display mode to hide item titles. Keep item labels and accessibility descriptions available.
 - Preserve the system appearance of application-owned WebKit status pages. Do not inject styles into the mitmweb interface.

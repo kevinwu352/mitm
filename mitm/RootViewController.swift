@@ -140,6 +140,7 @@ final class RootViewController: NSViewController {
 
         let toolbar = NSToolbar(identifier: NSToolbar.Identifier("mitm.main-toolbar"))
         toolbar.delegate = self
+        toolbar.displayMode = .iconOnly
         window.toolbar = toolbar
         windowToolbar = toolbar
         updateLogPanelToolbarItems()
