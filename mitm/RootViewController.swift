@@ -8,6 +8,7 @@ import Cocoa
 final class RootViewController: NSViewController {
     private let configuration = AppConfiguration()
     private var applicationNameSaveTask: DispatchWorkItem?
+    private var isMitmwebRunning = false
     private let startStopButton = NSButton()
     private let regularModeCheckbox = NSButton(checkboxWithTitle: "Regular", target: nil, action: nil)
     private let localModeCheckbox = NSButton(checkboxWithTitle: "Local", target: nil, action: nil)
@@ -53,16 +54,14 @@ final class RootViewController: NSViewController {
 
     private func configureControls() {
         startStopButton.title = ""
-        startStopButton.image = NSImage(systemSymbolName: "play.circle.fill", accessibilityDescription: "Start")?
-            .withSymbolConfiguration(.init(pointSize: 24, weight: .semibold))
         startStopButton.imagePosition = .imageOnly
         startStopButton.isBordered = false
         startStopButton.setButtonType(.momentaryPushIn)
-        startStopButton.contentTintColor = .systemGreen
         startStopButton.widthAnchor.constraint(equalToConstant: 44).isActive = true
         startStopButton.heightAnchor.constraint(equalToConstant: 44).isActive = true
-        startStopButton.setAccessibilityLabel("Start mitmweb")
-        startStopButton.toolTip = "Start mitmweb"
+        startStopButton.target = self
+        startStopButton.action = #selector(toggleMitmwebState)
+        updateStartStopButton()
 
         regularModeCheckbox.target = self
         regularModeCheckbox.action = #selector(modeChanged(_:))
@@ -134,6 +133,21 @@ final class RootViewController: NSViewController {
         }
         applicationNameSaveTask = task
         DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: task)
+    }
+
+    @objc private func toggleMitmwebState() {
+        isMitmwebRunning.toggle()
+        updateStartStopButton()
+    }
+
+    private func updateStartStopButton() {
+        let symbolName = isMitmwebRunning ? "stop.circle.fill" : "play.circle.fill"
+        let actionName = isMitmwebRunning ? "Stop" : "Start"
+        startStopButton.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: actionName)?
+            .withSymbolConfiguration(.init(pointSize: 24, weight: .semibold))
+        startStopButton.contentTintColor = isMitmwebRunning ? .systemRed : .systemGreen
+        startStopButton.setAccessibilityLabel("\(actionName) mitmweb")
+        startStopButton.toolTip = "\(actionName) mitmweb"
     }
 
     private func saveConfiguration() {
