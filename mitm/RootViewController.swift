@@ -12,8 +12,6 @@ final class RootViewController: NSViewController {
     var isMitmwebRunning = false
     private var mitmwebProcess: Process?
     private let startStopToolbarItem = NSToolbarItem(itemIdentifier: NSToolbarItem.Identifier("mitm.start-stop"))
-    private let regularModeCheckbox = NSButton(checkboxWithTitle: "Regular", target: nil, action: nil)
-    private let localModeCheckbox = NSButton(checkboxWithTitle: "Local", target: nil, action: nil)
     private let applicationNameField = NSTextField(string: "Runner")
     private let webView = WKWebView()
     private let contentSplitView = NSSplitView()
@@ -111,11 +109,6 @@ final class RootViewController: NSViewController {
         startStopToolbarItem.target = self
         startStopToolbarItem.action = #selector(toggleMitmwebState)
         updateStartStopToolbarItem()
-
-        regularModeCheckbox.target = self
-        regularModeCheckbox.action = #selector(modeChanged(_:))
-        localModeCheckbox.target = self
-        localModeCheckbox.action = #selector(modeChanged(_:))
 
         applicationNameField.placeholderString = "Application name"
         applicationNameField.delegate = self
@@ -268,21 +261,13 @@ final class RootViewController: NSViewController {
     private func restoreConfiguration() {
         do {
             let settings = try configuration.load()
-            regularModeCheckbox.state = settings.regularMode ? .on : .off
-            localModeCheckbox.state = settings.localMode ? .on : .off
             applicationNameField.stringValue = settings.applicationName
-            applicationNameField.isEnabled = settings.localMode
             isLogPanelCollapsed = !settings.logPanelExpanded
             logPanelView.isHidden = isLogPanelCollapsed
             updateLogPanelToolbarItems()
         } catch {
             show(error)
         }
-    }
-
-    @objc private func modeChanged(_ sender: NSButton) {
-        applicationNameField.isEnabled = localModeCheckbox.state == .on
-        saveConfiguration()
     }
 
     private func scheduleApplicationNameSave() {
@@ -338,14 +323,14 @@ final class RootViewController: NSViewController {
             "--web-host", "127.0.0.1",
             "--web-port", "8081",
             "--no-web-open-browser",
-            "--set", "web_password=\(token)"
+            "--set", "web_password=\(token)",
+            "--mode", "regular"
         ]
 
-        if localModeCheckbox.state == .on {
-            let name = applicationNameField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !name.isEmpty { process.arguments?.append(contentsOf: ["--set", "app_name=\(name)"]) }
+        let name = applicationNameField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty {
+            process.arguments?.append(contentsOf: ["--mode", "local:\(name)"])
         }
-        if regularModeCheckbox.state == .on { process.arguments?.append(contentsOf: ["--mode", "regular"]) }
 
         process.terminationHandler = { [weak self] process in
             DispatchQueue.main.async {
@@ -432,8 +417,6 @@ final class RootViewController: NSViewController {
     private func saveConfiguration() {
         do {
             try configuration.save(AppSettings(
-                regularMode: regularModeCheckbox.state == .on,
-                localMode: localModeCheckbox.state == .on,
                 applicationName: applicationNameField.stringValue,
                 logPanelExpanded: !isLogPanelCollapsed
             ))
@@ -489,8 +472,6 @@ extension RootViewController: NSToolbarDelegate {
             .flexibleSpace,
             .space,
             .init("mitm.start-stop"),
-            .init("mitm.regular-mode"),
-            .init("mitm.local-mode"),
             .init("mitm.application-name"),
             .init("mitm.clear-logs"),
             .init("mitm.log-panel")
@@ -501,8 +482,6 @@ extension RootViewController: NSToolbarDelegate {
         [
             .init("mitm.start-stop"),
             .flexibleSpace,
-            .init("mitm.regular-mode"),
-            .init("mitm.local-mode"),
             .init("mitm.application-name"),
             .flexibleSpace,
             .init("mitm.clear-logs"),
@@ -514,19 +493,10 @@ extension RootViewController: NSToolbarDelegate {
         switch itemIdentifier.rawValue {
         case "mitm.start-stop":
             return startStopToolbarItem
-        case "mitm.regular-mode", "mitm.local-mode", "mitm.application-name":
+        case "mitm.application-name":
             let item = NSToolbarItem(itemIdentifier: itemIdentifier)
-            switch itemIdentifier.rawValue {
-            case "mitm.regular-mode":
-                item.label = "Regular Mode"
-                item.view = regularModeCheckbox
-            case "mitm.local-mode":
-                item.label = "Local Mode"
-                item.view = localModeCheckbox
-            default:
-                item.label = "Application Name"
-                item.view = applicationNameField
-            }
+            item.label = "Application Name"
+            item.view = applicationNameField
             item.paletteLabel = item.label
             return item
         case "mitm.log-panel":
