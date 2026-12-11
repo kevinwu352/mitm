@@ -92,8 +92,8 @@ final class RootViewController: NSViewController {
 
         if isLogPanelCollapsed {
             if !logScrollView.isHidden { logScrollView.isHidden = true }
-            if !contentSplitView.isSubviewCollapsed(logScrollView) {
-                setLogPanelHeight(0)
+            if webView.frame != contentSplitView.bounds {
+                contentSplitView.adjustSubviews()
             }
             return
         }
@@ -209,7 +209,10 @@ final class RootViewController: NSViewController {
         }
         isLogPanelCollapsed.toggle()
         logScrollView.isHidden = isLogPanelCollapsed
-        setLogPanelHeight(isLogPanelCollapsed ? 0 : expandedLogPanelHeight)
+        contentSplitView.adjustSubviews()
+        if !isLogPanelCollapsed {
+            setLogPanelHeight(expandedLogPanelHeight)
+        }
         updateLogPanelToolbarItems()
         saveConfiguration()
     }
@@ -433,6 +436,15 @@ final class RootViewController: NSViewController {
 }
 
 extension RootViewController: NSSplitViewDelegate {
+    func splitView(_ splitView: NSSplitView, resizeSubviewsWithOldSize oldSize: NSSize) {
+        if isLogPanelCollapsed {
+            webView.frame = splitView.bounds
+            logScrollView.frame = NSRect(x: 0, y: splitView.bounds.maxY, width: splitView.bounds.width, height: 0)
+        } else {
+            splitView.adjustSubviews()
+        }
+    }
+
     func splitView(_ splitView: NSSplitView, constrainMinCoordinate proposedMinimumPosition: CGFloat, ofSubviewAt dividerIndex: Int) -> CGFloat {
         if isLogPanelCollapsed { return collapsedDividerPosition }
         return 72
