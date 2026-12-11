@@ -27,18 +27,6 @@ struct AppConfiguration {
         if !fileManager.fileExists(atPath: configurationURL.path) {
             try save(AppSettings())
         }
-
-        let rulesURL = directoryURL.appendingPathComponent("rules.txt")
-        if !fileManager.fileExists(atPath: rulesURL.path) {
-            let userDirectoryName = fileManager.homeDirectoryForCurrentUser.lastPathComponent
-            let contents = "|/a/b/c/d|/Users/\(userDirectoryName)/.mitm/.abcd.json"
-            try Data(contents.utf8).write(to: rulesURL, options: .atomic)
-        }
-
-        let mappingURL = directoryURL.appendingPathComponent(".abcd.json")
-        if !fileManager.fileExists(atPath: mappingURL.path) {
-            try Data().write(to: mappingURL, options: .atomic)
-        }
     }
 
     func load() throws -> AppSettings {
