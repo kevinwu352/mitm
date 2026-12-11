@@ -17,6 +17,7 @@ final class RootViewController: NSViewController {
     private let applicationNameField = NSTextField(string: "Runner")
     private let webView = WKWebView()
     private let contentSplitView = NSSplitView()
+    private let logPanelView = NSView()
     private let logScrollView = NSScrollView()
     private let logTextView = NSTextView()
     private let logPanelToolbarItem = NSToolbarItem(itemIdentifier: NSToolbarItem.Identifier("mitm.log-panel"))
@@ -45,6 +46,7 @@ final class RootViewController: NSViewController {
         configureControls()
         buildLayout()
         restoreConfiguration()
+        webView.loadHTMLString("<html><body>Ready</body></html>", baseURL: nil)
     }
 
     override func viewDidAppear() {
@@ -91,9 +93,9 @@ final class RootViewController: NSViewController {
         guard contentSplitView.bounds.height > 0 else { return }
 
         if isLogPanelCollapsed {
-            if !logScrollView.isHidden { logScrollView.isHidden = true }
+            if !logPanelView.isHidden { logPanelView.isHidden = true }
             if webView.frame != contentSplitView.bounds {
-                contentSplitView.adjustSubviews()
+                splitView(contentSplitView, resizeSubviewsWithOldSize: contentSplitView.bounds.size)
             }
             return
         }
@@ -127,7 +129,8 @@ final class RootViewController: NSViewController {
         logTextView.isRichText = false
         logTextView.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
         logTextView.textColor = .textColor
-        logTextView.backgroundColor = .textBackgroundColor
+        logTextView.backgroundColor = .windowBackgroundColor
+        logTextView.drawsBackground = false
         logTextView.textContainerInset = NSSize(width: 8, height: 6)
         logTextView.minSize = .zero
         logTextView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
@@ -138,6 +141,8 @@ final class RootViewController: NSViewController {
         logTextView.textContainer?.containerSize = NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude)
 
         logScrollView.hasVerticalScroller = true
+        logScrollView.drawsBackground = false
+        logScrollView.backgroundColor = .windowBackgroundColor
         logScrollView.hasHorizontalScroller = false
         logScrollView.autohidesScrollers = true
         logScrollView.documentView = logTextView
@@ -151,7 +156,15 @@ final class RootViewController: NSViewController {
         contentSplitView.delegate = self
         contentSplitView.translatesAutoresizingMaskIntoConstraints = false
         contentSplitView.addArrangedSubview(webView)
-        contentSplitView.addArrangedSubview(logScrollView)
+        contentSplitView.addArrangedSubview(logPanelView)
+        logScrollView.translatesAutoresizingMaskIntoConstraints = false
+        logPanelView.addSubview(logScrollView)
+        NSLayoutConstraint.activate([
+            logScrollView.topAnchor.constraint(equalTo: logPanelView.topAnchor),
+            logScrollView.leadingAnchor.constraint(equalTo: logPanelView.leadingAnchor),
+            logScrollView.trailingAnchor.constraint(equalTo: logPanelView.trailingAnchor),
+            logScrollView.bottomAnchor.constraint(equalTo: logPanelView.bottomAnchor)
+        ])
         view.addSubview(contentSplitView)
 
         NSLayoutConstraint.activate([
@@ -209,11 +222,11 @@ final class RootViewController: NSViewController {
         guard contentSplitView.bounds.height > 0 else { return }
 
         if !isLogPanelCollapsed {
-            expandedLogPanelHeight = max(logScrollView.frame.height, 72)
+            expandedLogPanelHeight = max(logPanelView.frame.height, 72)
         }
         isLogPanelCollapsed.toggle()
-        logScrollView.isHidden = isLogPanelCollapsed
-        contentSplitView.adjustSubviews()
+        logPanelView.isHidden = isLogPanelCollapsed
+        splitView(contentSplitView, resizeSubviewsWithOldSize: contentSplitView.bounds.size)
         if !isLogPanelCollapsed {
             setLogPanelHeight(expandedLogPanelHeight)
         }
@@ -263,7 +276,7 @@ final class RootViewController: NSViewController {
             applicationNameField.stringValue = settings.applicationName
             applicationNameField.isEnabled = settings.localMode
             isLogPanelCollapsed = !settings.logPanelExpanded
-            logScrollView.isHidden = isLogPanelCollapsed
+            logPanelView.isHidden = isLogPanelCollapsed
             updateLogPanelToolbarItems()
         } catch {
             show(error)
@@ -291,7 +304,7 @@ final class RootViewController: NSViewController {
             return
         }
 
-        webView.loadHTMLString("<html><body style='font: 14px -apple-system; color: #777'>Starting mitmweb...</body></html>", baseURL: nil)
+        webView.loadHTMLString("<html><body>Starting mitmweb...</body></html>", baseURL: nil)
         startMitmweb()
     }
 
@@ -347,7 +360,7 @@ final class RootViewController: NSViewController {
                 self.updateStartStopButton()
                 if unexpectedExit {
                     self.webView.loadHTMLString(
-                        "<html><body style='font: 14px -apple-system; color: #b42318'>mitmweb exited with status \(process.terminationStatus). Check that port 8081 is available.</body></html>",
+                        "<html><body>mitmweb exited with status \(process.terminationStatus). Check that port 8081 is available.</body></html>",
                         baseURL: nil
                     )
                 }
@@ -373,10 +386,7 @@ final class RootViewController: NSViewController {
               let token = webToken,
               let url = URL(string: "http://127.0.0.1:8081/?token=\(token)") else { return }
         guard attempt < 40 else {
-            webView.loadHTMLString(
-                "<html><body style='font: 14px -apple-system; color: #b42318'>mitmweb did not become ready on port 8081.</body></html>",
-                baseURL: nil
-            )
+            webView.loadHTMLString("<html><body>mitmweb did not become ready on port 8081.</body></html>", baseURL: nil)
             return
         }
 
@@ -444,7 +454,7 @@ extension RootViewController: NSSplitViewDelegate {
     func splitView(_ splitView: NSSplitView, resizeSubviewsWithOldSize oldSize: NSSize) {
         if isLogPanelCollapsed {
             webView.frame = splitView.bounds
-            logScrollView.frame = NSRect(x: 0, y: splitView.bounds.maxY, width: splitView.bounds.width, height: 0)
+            logPanelView.frame = NSRect(x: 0, y: splitView.bounds.maxY, width: splitView.bounds.width, height: 0)
         } else {
             splitView.adjustSubviews()
         }
