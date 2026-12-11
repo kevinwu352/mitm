@@ -32,7 +32,11 @@ final class RootViewController: NSViewController {
     private var webToken: String?
 
     private var collapsedDividerPosition: CGFloat {
-        contentSplitView.bounds.height
+        0
+    }
+
+    private func setLogPanelHeight(_ height: CGFloat) {
+        contentSplitView.setPosition(max(0, height), ofDividerAt: 0)
     }
 
     override func loadView() {
@@ -87,18 +91,15 @@ final class RootViewController: NSViewController {
 
         if isLogPanelCollapsed {
             if !logScrollView.isHidden { logScrollView.isHidden = true }
-            if abs(logScrollView.frame.height) > 0.5 {
-                contentSplitView.setPosition(collapsedDividerPosition, ofDividerAt: 0)
+            if !contentSplitView.isSubviewCollapsed(logScrollView) {
+                setLogPanelHeight(0)
             }
             return
         }
 
         guard !didSetInitialLogHeight else { return }
         didSetInitialLogHeight = true
-        contentSplitView.setPosition(
-            max(120, contentSplitView.bounds.height - expandedLogPanelHeight - contentSplitView.dividerThickness),
-            ofDividerAt: 0
-        )
+        setLogPanelHeight(expandedLogPanelHeight)
     }
 
     private func configureControls() {
@@ -202,12 +203,7 @@ final class RootViewController: NSViewController {
         }
         isLogPanelCollapsed.toggle()
         logScrollView.isHidden = isLogPanelCollapsed
-        contentSplitView.setPosition(
-            isLogPanelCollapsed
-                ? collapsedDividerPosition
-                : max(120, contentSplitView.bounds.height - expandedLogPanelHeight - contentSplitView.dividerThickness),
-            ofDividerAt: 0
-        )
+        setLogPanelHeight(isLogPanelCollapsed ? 0 : expandedLogPanelHeight)
         updateLogPanelToolbarItems()
         saveConfiguration()
     }
@@ -432,11 +428,14 @@ final class RootViewController: NSViewController {
 
 extension RootViewController: NSSplitViewDelegate {
     func splitView(_ splitView: NSSplitView, constrainMinCoordinate proposedMinimumPosition: CGFloat, ofSubviewAt dividerIndex: Int) -> CGFloat {
-        isLogPanelCollapsed ? collapsedDividerPosition : min(120, splitView.bounds.height / 2)
+        if isLogPanelCollapsed { return collapsedDividerPosition }
+        return 72
     }
 
     func splitView(_ splitView: NSSplitView, constrainMaxCoordinate proposedMaximumPosition: CGFloat, ofSubviewAt dividerIndex: Int) -> CGFloat {
-        isLogPanelCollapsed ? collapsedDividerPosition : max(splitView.bounds.height / 2, splitView.bounds.height - 72)
+        if isLogPanelCollapsed { return collapsedDividerPosition }
+        let availableHeight = max(0, splitView.bounds.height - splitView.dividerThickness)
+        return max(72, availableHeight - 120)
     }
 }
 
