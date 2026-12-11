@@ -10,4 +10,5 @@
 - Keep only layout and sizing needed for usable placement, resizing, and scrolling. Content, labels, accessibility descriptions, and system symbols that identify actions are allowed; do not style them.
 - Use standard NSToolbarItem actions for toolbar buttons. Embed standard system controls only when the item requires input, such as an NSTextField.
 - Exception: use the system toolbar's icon-only display mode to hide item titles. Keep item labels and accessibility descriptions available.
+- Exception: use the standard NSTextField rounded bezel and background for toolbar input fields so they remain visibly editable. Use system-provided rendering without custom colors or border styling.
 - Preserve the system appearance of application-owned WebKit status pages. Do not inject styles into the mitmweb interface.

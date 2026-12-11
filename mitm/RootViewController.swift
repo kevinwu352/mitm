@@ -86,6 +86,9 @@ final class RootViewController: NSViewController {
         updateStartStopToolbarItem()
 
         applicationNameField.placeholderString = "Application name"
+        applicationNameField.isBezeled = true
+        applicationNameField.bezelStyle = .roundedBezel
+        applicationNameField.drawsBackground = true
         applicationNameField.delegate = self
         applicationNameField.widthAnchor.constraint(equalToConstant: 160).isActive = true
 
