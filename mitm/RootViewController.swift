@@ -52,11 +52,16 @@ final class RootViewController: NSViewController {
     }
 
     private func configureControls() {
-        startStopButton.title = "Start"
-        startStopButton.image = NSImage(systemSymbolName: "play.fill", accessibilityDescription: "Start")
-        startStopButton.imagePosition = .imageLeading
-        startStopButton.bezelStyle = .rounded
+        startStopButton.title = ""
+        startStopButton.image = NSImage(systemSymbolName: "play.circle.fill", accessibilityDescription: "Start")?
+            .withSymbolConfiguration(.init(pointSize: 24, weight: .semibold))
+        startStopButton.imagePosition = .imageOnly
+        startStopButton.isBordered = false
         startStopButton.setButtonType(.momentaryPushIn)
+        startStopButton.contentTintColor = .systemGreen
+        startStopButton.widthAnchor.constraint(equalToConstant: 44).isActive = true
+        startStopButton.heightAnchor.constraint(equalToConstant: 44).isActive = true
+        startStopButton.setAccessibilityLabel("Start mitmweb")
         startStopButton.toolTip = "Start mitmweb"
 
         regularModeCheckbox.target = self
@@ -83,7 +88,7 @@ final class RootViewController: NSViewController {
         toolbar.alignment = .centerY
         toolbar.distribution = .gravityAreas
         toolbar.spacing = 14
-        toolbar.edgeInsets = NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 14)
+        toolbar.edgeInsets = NSEdgeInsets(top: 16, left: 14, bottom: 16, right: 14)
         toolbar.translatesAutoresizingMaskIntoConstraints = false
 
         let separator = NSBox()
@@ -97,7 +102,7 @@ final class RootViewController: NSViewController {
             toolbar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             toolbar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             toolbar.topAnchor.constraint(equalTo: view.topAnchor),
-            toolbar.heightAnchor.constraint(equalToConstant: 48),
+            toolbar.heightAnchor.constraint(equalToConstant: 64),
             separator.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
             separator.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
             separator.topAnchor.constraint(equalTo: toolbar.bottomAnchor)
