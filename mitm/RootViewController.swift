@@ -1,11 +1,11 @@
 //
-//  ViewController.swift
+//  RootViewController.swift
 //  mitm
 //
 
 import Cocoa
 
-final class ViewController: NSViewController {
+final class RootViewController: NSViewController {
     private let configuration = AppConfiguration()
     private var applicationNameSaveTask: DispatchWorkItem?
     private let startStopButton = NSButton()
@@ -122,7 +122,7 @@ final class ViewController: NSViewController {
     }
 }
 
-extension ViewController: NSTextFieldDelegate {
+extension RootViewController: NSTextFieldDelegate {
     func controlTextDidEndEditing(_ notification: Notification) {
         applicationNameSaveTask?.cancel()
         applicationNameSaveTask = nil
