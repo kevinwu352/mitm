@@ -9,7 +9,7 @@ import WebKit
 final class RootViewController: NSViewController {
     private let configuration = AppConfiguration()
     private var applicationNameSaveTask: DispatchWorkItem?
-    private var isMitmwebRunning = false
+    var isMitmwebRunning = false
     private var mitmwebProcess: Process?
     private let startStopButton = NSButton()
     private let regularModeCheckbox = NSButton(checkboxWithTitle: "Regular", target: nil, action: nil)
@@ -411,10 +411,23 @@ final class RootViewController: NSViewController {
         }.resume()
     }
 
-    func stopMitmweb() {
-        if let mitmwebProcess, mitmwebProcess.isRunning {
-            mitmwebProcess.terminate()
+    func stopMitmweb(onStopped: (() -> Void)? = nil) {
+        guard let mitmwebProcess, mitmwebProcess.isRunning else {
+            onStopped?()
+            return
         }
+
+        if let onStopped {
+            let previousTerminationHandler = mitmwebProcess.terminationHandler
+            mitmwebProcess.terminationHandler = { process in
+                previousTerminationHandler?(process)
+                DispatchQueue.main.async(execute: onStopped)
+            }
+        }
+
+        isMitmwebRunning = false
+        mitmwebProcess.terminate()
+        updateStartStopButton()
     }
 
     private func updateStartStopButton() {
