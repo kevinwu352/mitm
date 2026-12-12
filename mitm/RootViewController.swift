@@ -92,6 +92,7 @@ final class RootViewController: NSViewController {
         logTextView.isEditable = false
         logTextView.isSelectable = true
         logTextView.isRichText = false
+        logTextView.font = EditorFont.systemContent
         logTextView.minSize = .zero
         logTextView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         logTextView.isVerticallyResizable = true

@@ -109,6 +109,7 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
         let closeButton = NSButton(title: "Close", target: self, action: #selector(closeManagement))
         closeButton.keyEquivalent = "\u{1b}"
         errorLabel.isHidden = true
+        errorLabel.font = EditorFont.systemContent
         let buttons = NSStackView(views: [addButton, NSView(), errorLabel, closeButton])
         buttons.orientation = .horizontal
         buttons.translatesAutoresizingMaskIntoConstraints = false
@@ -149,6 +150,7 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
         }
         if identifier == "path" || identifier == "file" {
             let field = NSTextField(labelWithString: identifier == "path" ? entries[row].requestPath : entries[row].fileName)
+            field.font = EditorFont.systemContent
             return field
         }
         if identifier == "delete" {
@@ -349,6 +351,7 @@ final class MapLocalInputWindowController: NSWindowController {
     private func buildInterface() {
         let scroll = NSScrollView(); scroll.hasVerticalScroller = true; scroll.documentView = textView; scroll.translatesAutoresizingMaskIntoConstraints = false
         configurePlainTextInput(textView)
+        messageLabel.font = EditorFont.systemContent
         textView.isVerticallyResizable = true
         textView.isHorizontallyResizable = false
         textView.autoresizingMask = [.width]
