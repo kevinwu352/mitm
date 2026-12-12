@@ -60,14 +60,11 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
     private var errorLabel = NSTextField(labelWithString: "")
     private var editorWindowController: MapLocalEditorWindowController?
     private var inputWindowController: MapLocalInputWindowController?
-    private var originalFileNames: Set<String> = []
-    private var deletedFileNames: Set<String> = []
 
     init(configuration: AppConfiguration) {
         self.configuration = configuration
         self.entries = (try? configuration.load().mapLocalEntries) ?? []
         self.committedEntries = self.entries
-        self.originalFileNames = Set(self.entries.map(\.fileName))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 430), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         window.title = "Map Local"
         super.init(window: window)
@@ -93,12 +90,10 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
         tableView.doubleAction = #selector(editSelected)
         tableView.target = self
         let addButton = NSButton(title: "Add", target: self, action: #selector(addEntry))
-        let confirmButton = NSButton(title: "Confirm", target: self, action: #selector(confirm))
-        let cancelButton = NSButton(title: "Cancel", target: self, action: #selector(cancel))
-        confirmButton.keyEquivalent = "\r"
-        cancelButton.keyEquivalent = "\u{1b}"
+        let closeButton = NSButton(title: "Close", target: self, action: #selector(closeManagement))
+        closeButton.keyEquivalent = "\u{1b}"
         errorLabel.isHidden = true
-        let buttons = NSStackView(views: [addButton, NSView(), errorLabel, cancelButton, confirmButton])
+        let buttons = NSStackView(views: [addButton, NSView(), errorLabel, closeButton])
         buttons.orientation = .horizontal
         buttons.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(scrollView)
@@ -114,8 +109,6 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
     func reloadEntries() {
         entries = (try? configuration.load().mapLocalEntries) ?? []
         committedEntries = entries
-        originalFileNames = Set(entries.map(\.fileName))
-        deletedFileNames.removeAll()
         reload()
     }
 
@@ -152,7 +145,19 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
 
     @objc private func toggleEntry(_ sender: NSButton) {
         guard entries.indices.contains(sender.tag) else { return }
-        entries[sender.tag].enabled = sender.state == .on
+        var updatedEntries = entries
+        updatedEntries[sender.tag].enabled = sender.state == .on
+        do {
+            try configuration.saveMapLocalEntries(updatedEntries)
+            entries = updatedEntries
+            committedEntries = updatedEntries
+            onEntriesConfirmed?(updatedEntries)
+            errorLabel.isHidden = true
+        } catch {
+            sender.state = entries[sender.tag].enabled ? .on : .off
+            errorLabel.stringValue = error.localizedDescription
+            errorLabel.isHidden = false
+        }
     }
 
     @objc private func addEntry() {
@@ -220,22 +225,11 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
                 var savedEntries = savedRecords.filter { !replacedIDs.contains($0.id) }
                 savedEntries.append(savedEntry)
                 try self.configuration.saveMapLocalEntries(savedEntries)
-                let pendingEnabled = self.entries.first { $0.id == savedEntry.id }?.enabled
-                let targetWasDeleted = target.map { self.deletedFileNames.contains($0.fileName) } ?? false
-                var updatedEntries = self.entries.filter { !replacedIDs.contains($0.id) }
-                if !targetWasDeleted {
-                    var draftEntry = savedEntry
-                    draftEntry.enabled = pendingEnabled ?? savedEntry.enabled
-                    updatedEntries.append(draftEntry)
-                }
                 for replaced in replacedRecords where replaced.fileName != fileName {
                     try? FileManager.default.removeItem(at: self.responseURL(replaced.fileName))
-                    self.deletedFileNames.remove(replaced.fileName)
                 }
-                if targetWasDeleted { self.deletedFileNames.insert(fileName) }
-                self.entries = updatedEntries
+                self.entries = savedEntries
                 self.committedEntries = savedEntries
-                self.originalFileNames = Set(savedEntries.map(\.fileName))
                 self.onEntriesConfirmed?(savedEntries)
                 self.reload()
                 return true
@@ -252,10 +246,33 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
     }
 
     @objc private func deleteEntry(_ sender: NSButton) {
-        guard entries.indices.contains(sender.tag) else { return }
-        let removed = entries.remove(at: sender.tag)
-        deletedFileNames.insert(removed.fileName)
-        reload()
+        guard entries.indices.contains(sender.tag), let window else { return }
+        let removed = entries[sender.tag]
+        let alert = NSAlert()
+        alert.messageText = "Delete Map Local entry?"
+        alert.informativeText = "Delete \(removed.requestPath) and its response file?"
+        alert.addButton(withTitle: "Delete")
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        Task { @MainActor in
+            guard await alert.beginSheetModal(for: window) == .alertFirstButtonReturn else { return }
+            let updatedEntries = self.entries.filter { $0.id != removed.id }
+            do {
+                try self.configuration.saveMapLocalEntries(updatedEntries)
+                self.entries = updatedEntries
+                self.committedEntries = updatedEntries
+                self.onEntriesConfirmed?(updatedEntries)
+                self.reload()
+                let fileURL = self.responseURL(removed.fileName)
+                if !updatedEntries.contains(where: { $0.fileName == removed.fileName }),
+                   FileManager.default.fileExists(atPath: fileURL.path) {
+                    try FileManager.default.removeItem(at: fileURL)
+                }
+                self.errorLabel.isHidden = true
+            } catch {
+                self.errorLabel.stringValue = error.localizedDescription
+                self.errorLabel.isHidden = false
+            }
+        }
     }
 
     private func makeFileName(for path: String) -> String {
@@ -271,32 +288,14 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
     }
     private func readResponse(fileName: String) -> String { (try? String(contentsOf: responseURL(fileName), encoding: .utf8)) ?? "" }
 
-    @objc private func confirm() {
-        do {
-            try configuration.saveMapLocalEntries(entries)
-            for fileName in deletedFileNames {
-                try? FileManager.default.removeItem(at: responseURL(fileName))
-            }
-            committedEntries = entries
-            originalFileNames = Set(entries.map(\.fileName))
-            deletedFileNames.removeAll()
-            onEntriesConfirmed?(entries)
-            dismiss()
-        } catch { errorLabel.stringValue = error.localizedDescription; errorLabel.isHidden = false }
-    }
+    @objc private func closeManagement() { dismiss() }
 
-    @objc private func cancel() {
-        deletedFileNames.removeAll()
-        entries = committedEntries
-        reload()
-        dismiss()
-    }
     private func dismiss() {
         guard let window else { return }
         window.sheetParent?.endSheet(window)
         window.orderOut(nil)
     }
-    func windowShouldClose(_ sender: NSWindow) -> Bool { cancel(); return false }
+    func windowShouldClose(_ sender: NSWindow) -> Bool { closeManagement(); return false }
 
     func window(_ window: NSWindow, willPositionSheet sheet: NSWindow, using rect: NSRect) -> NSRect {
         guard let contentView = window.contentView else { return rect }
