@@ -65,7 +65,7 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
         self.configuration = configuration
         self.entries = (try? configuration.load().mapLocalEntries) ?? []
         self.committedEntries = self.entries
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 430), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 600), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         window.title = "Map Local"
         super.init(window: window)
         window.delegate = self

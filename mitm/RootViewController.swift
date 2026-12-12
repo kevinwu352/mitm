@@ -383,6 +383,11 @@ final class RootViewController: NSViewController {
         }
         if let mainWindow = view.window, let mapLocalWindow = mapLocalWindowController?.window,
            mapLocalWindow.sheetParent == nil {
+            mapLocalWindow.maxSize = mainWindow.frame.size
+            var frame = mapLocalWindow.frame
+            frame.size.width = min(frame.width, mainWindow.frame.width)
+            frame.size.height = min(frame.height, mainWindow.frame.height)
+            mapLocalWindow.setFrame(frame, display: false)
             mainWindow.beginSheet(mapLocalWindow)
         }
     }
