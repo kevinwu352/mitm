@@ -1,12 +1,6 @@
-//
-//  AppConfiguration.swift
-//  mitm
-//
-
 import Foundation
 
 struct AppSettings {
-    var applicationName = "Runner"
     var logPanelExpanded = true
     var mapLocalEntries: [MapLocalEntry] = []
 }
@@ -22,86 +16,67 @@ struct AppConfiguration {
     var mapLocalDirectoryURL: URL { directoryURL }
 
     func prepareFiles() throws {
-        let fileManager = FileManager.default
-        try fileManager.createDirectory(at: directoryURL, withIntermediateDirectories: true)
-
-        if !fileManager.fileExists(atPath: configurationURL.path) {
+        try FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
+        if !FileManager.default.fileExists(atPath: configurationURL.path) {
             try save(AppSettings())
-        }
-        try migrateMapLocalFiles()
-        let settings = try load()
-        try save(settings)
-    }
-
-    private func migrateMapLocalFiles() throws {
-        let fileManager = FileManager.default
-        let previousDirectory = directoryURL.appendingPathComponent("map-local", isDirectory: true)
-        let settings = try load()
-        for entry in settings.mapLocalEntries {
-            let source = previousDirectory.appendingPathComponent(entry.fileName)
-            let destination = directoryURL.appendingPathComponent(entry.fileName)
-            guard fileManager.fileExists(atPath: source.path) else { continue }
-            if fileManager.fileExists(atPath: destination.path) {
-                guard try Data(contentsOf: source) == Data(contentsOf: destination) else {
-                    throw CocoaError(.fileWriteFileExists, userInfo: [NSFilePathErrorKey: destination.path])
-                }
-                try fileManager.removeItem(at: source)
-            } else {
-                try fileManager.moveItem(at: source, to: destination)
-            }
         }
     }
 
     func load() throws -> AppSettings {
-        guard FileManager.default.fileExists(atPath: configurationURL.path) else {
-            return AppSettings()
-        }
-
+        guard FileManager.default.fileExists(atPath: configurationURL.path) else { return AppSettings() }
         let contents = try String(contentsOf: configurationURL, encoding: .utf8)
         var settings = AppSettings()
+        var isReadingEntries = false
+        var fields: [String: String] = [:]
 
-        let lines = contents.components(separatedBy: .newlines)
-        var lineIndex = 0
-        while lineIndex < lines.count {
-            let line = lines[lineIndex]
-            lineIndex += 1
-            guard let separator = line.firstIndex(of: ":") else { continue }
-            let key = String(line[..<separator]).trimmingCharacters(in: .whitespaces)
-            let value = String(line[line.index(after: separator)...]).trimmingCharacters(in: .whitespaces)
-
-            switch key {
-            case "log_panel_expanded":
-                settings.logPanelExpanded = value == "true"
-            case "map_local_entries":
-                let data: Data
-                if value.hasPrefix("[") {
-                    var json = value
-                    while !json.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("]"), lineIndex < lines.count {
-                        json += "\n" + lines[lineIndex]
-                        lineIndex += 1
-                    }
-                    data = Data(json.utf8)
-                } else {
-                    guard let decoded = Data(base64Encoded: value) else {
-                        throw CocoaError(.fileReadCorruptFile)
-                    }
-                    data = decoded
-                }
-                settings.mapLocalEntries = try JSONDecoder().decode([MapLocalEntry].self, from: data)
-            default:
-                continue
-            }
+        func appendEntry() {
+            guard let path = fields["request_path"], path.hasPrefix("/"),
+                  let fileName = fields["file_name"], !fileName.isEmpty,
+                  fileName == (fileName as NSString).lastPathComponent,
+                  fileName != ".", fileName != "..",
+                  let enabled = fields["enabled"], ["true", "false"].contains(enabled) else { return }
+            settings.mapLocalEntries.append(MapLocalEntry(requestPath: path, fileName: fileName, enabled: enabled == "true"))
         }
 
+        for rawLine in contents.components(separatedBy: .newlines) {
+            let line = rawLine.trimmingCharacters(in: .whitespaces)
+            if line.isEmpty || line.hasPrefix("#") { continue }
+            if !rawLine.hasPrefix(" ") && !rawLine.hasPrefix("\t") {
+                if isReadingEntries { appendEntry(); fields.removeAll() }
+                isReadingEntries = line == "map_local_entries:"
+                if line == "log_panel_expanded: true" { settings.logPanelExpanded = true }
+                if line == "log_panel_expanded: false" { settings.logPanelExpanded = false }
+                continue
+            }
+            guard isReadingEntries else { continue }
+            var fieldLine = line
+            if fieldLine.hasPrefix("- ") {
+                appendEntry()
+                fields.removeAll()
+                fieldLine = String(fieldLine.dropFirst(2))
+            }
+            guard let separator = fieldLine.firstIndex(of: ":") else { continue }
+            let key = String(fieldLine[..<separator]).trimmingCharacters(in: .whitespaces)
+            let value = String(fieldLine[fieldLine.index(after: separator)...]).trimmingCharacters(in: .whitespaces)
+            if let decoded = scalar(value) { fields[key] = decoded }
+        }
+        if isReadingEntries { appendEntry() }
         return settings
     }
 
     func save(_ settings: AppSettings) throws {
-        let contents = """
-        log_panel_expanded: \(settings.logPanelExpanded)
-        map_local_entries: \(try mapLocalEntriesValue(settings.mapLocalEntries))
-        """
-        try Data(contents.utf8).write(to: configurationURL, options: .atomic)
+        var lines = ["log_panel_expanded: \(settings.logPanelExpanded)"]
+        if settings.mapLocalEntries.isEmpty {
+            lines.append("map_local_entries: []")
+        } else {
+            lines.append("map_local_entries:")
+            for entry in settings.mapLocalEntries {
+                lines.append("  - request_path: \(quote(entry.requestPath))")
+                lines.append("    file_name: \(quote(entry.fileName))")
+                lines.append("    enabled: \(entry.enabled)")
+            }
+        }
+        try Data((lines.joined(separator: "\n") + "\n").utf8).write(to: configurationURL, options: .atomic)
     }
 
     func saveMapLocalEntries(_ entries: [MapLocalEntry]) throws {
@@ -110,10 +85,19 @@ struct AppConfiguration {
         try save(settings)
     }
 
-    private func mapLocalEntriesValue(_ entries: [MapLocalEntry]) throws -> String {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        let data = try encoder.encode(entries)
-        return String(decoding: data, as: UTF8.self)
+    private func quote(_ value: String) -> String {
+        "'" + value.replacingOccurrences(of: "'", with: "''") + "'"
+    }
+
+    private func scalar(_ value: String) -> String? {
+        if value.hasPrefix("'") {
+            guard value.count >= 2, value.hasSuffix("'") else { return nil }
+            return String(value.dropFirst().dropLast()).replacingOccurrences(of: "''", with: "'")
+        }
+        if value.hasPrefix("\"") {
+            return try? JSONDecoder().decode(String.self, from: Data(value.utf8))
+        }
+        guard !value.isEmpty, !["[", "{", "|", ">", "&", "*", "!"].contains(where: value.hasPrefix) else { return nil }
+        return value.components(separatedBy: " #")[0].trimmingCharacters(in: .whitespaces)
     }
 }
