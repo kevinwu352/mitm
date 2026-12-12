@@ -1,6 +1,7 @@
 import Foundation
 
 struct AppSettings {
+    var localApplicationName = ""
     var logPanelExpanded = true
     var mapLocalEntries: [MapLocalEntry] = []
 }
@@ -48,6 +49,10 @@ struct AppConfiguration {
                 isReadingEntries = line == "map_local_entries:"
                 if line == "log_panel_expanded: true" { settings.logPanelExpanded = true }
                 if line == "log_panel_expanded: false" { settings.logPanelExpanded = false }
+                if line.hasPrefix("local_application_name:") {
+                    let value = String(line.dropFirst("local_application_name:".count)).trimmingCharacters(in: .whitespaces)
+                    settings.localApplicationName = scalar(value) ?? ""
+                }
                 continue
             }
             guard isReadingEntries else { continue }
@@ -67,7 +72,9 @@ struct AppConfiguration {
     }
 
     func save(_ settings: AppSettings) throws {
+        try FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
         var lines = ["log_panel_expanded: \(settings.logPanelExpanded)"]
+        lines.append("local_application_name: \(quote(settings.localApplicationName))")
         if settings.mapLocalEntries.isEmpty {
             lines.append("map_local_entries: []")
         } else {
@@ -85,6 +92,12 @@ struct AppConfiguration {
     func saveMapLocalEntries(_ entries: [MapLocalEntry]) throws {
         var settings = try load()
         settings.mapLocalEntries = entries
+        try save(settings)
+    }
+
+    func saveLocalApplicationName(_ name: String) throws {
+        var settings = try load()
+        settings.localApplicationName = name
         try save(settings)
     }
 

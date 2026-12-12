@@ -19,6 +19,8 @@ final class RootViewController: NSViewController {
     private let logPanelToolbarItem = NSToolbarItem(itemIdentifier: NSToolbarItem.Identifier("mitm.log-panel"))
     private let clearLogsToolbarItem = NSToolbarItem(itemIdentifier: NSToolbarItem.Identifier("mitm.clear-logs"))
     private let mapLocalToolbarItem = NSToolbarItem(itemIdentifier: NSToolbarItem.Identifier("mitm.map-local"))
+    private let localApplicationToolbarItem = NSToolbarItem(itemIdentifier: NSToolbarItem.Identifier("mitm.local-application"))
+    private var localApplicationName = ""
     private let commandToolbarItem = NSToolbarItem(itemIdentifier: NSToolbarItem.Identifier("mitm.command"))
     private var commandWindowController: NSWindowController?
     private var nextWebToken = UUID().uuidString
@@ -224,6 +226,7 @@ final class RootViewController: NSViewController {
         do {
             let settings = try configuration.load()
             mapLocalEntries = settings.mapLocalEntries.filter(\.enabled)
+            localApplicationName = settings.localApplicationName
             isLogPanelCollapsed = !settings.logPanelExpanded
             logPanelView.isHidden = isLogPanelCollapsed
             updateLogPanelToolbarItems()
@@ -373,6 +376,9 @@ final class RootViewController: NSViewController {
             "--no-web-open-browser", "--set", "web_password=\(token)",
             "--mode", "regular"
         ]
+        if !localApplicationName.isEmpty {
+            arguments.append(contentsOf: ["--mode", "local:\(localApplicationName)"])
+        }
         for entry in mapLocalEntries {
             arguments.append(contentsOf: ["--map-local", "|\(entry.requestPath)|\(configuration.mapLocalDirectoryURL.appendingPathComponent(entry.fileName).path)"])
         }
@@ -448,6 +454,21 @@ final class RootViewController: NSViewController {
         window.orderOut(nil)
     }
 
+    @objc private func showLocalApplication() {
+        guard let window = view.window, window.attachedSheet == nil else { return }
+        Task { @MainActor in
+            do {
+                let savedName = try configuration.load().localApplicationName
+                let alert = LocalApplicationAlert(name: savedName)
+                guard let name = await alert.present(for: window) else { return }
+                try configuration.saveLocalApplicationName(name)
+                localApplicationName = name
+            } catch {
+                await NSAlert(error: error).beginSheetModal(for: window)
+            }
+        }
+    }
+
     private func showMapLocalWindow() {
         if mapLocalWindowController == nil {
             mapLocalWindowController = MapLocalWindowController(configuration: configuration)
@@ -515,6 +536,7 @@ extension RootViewController: NSToolbarDelegate {
             .flexibleSpace,
             .space,
             .init("mitm.start-stop"),
+            .init("mitm.local-application"),
             .init("mitm.map-local"),
             .init("mitm.command"),
             .init("mitm.clear-logs"),
@@ -526,6 +548,7 @@ extension RootViewController: NSToolbarDelegate {
         [
             .init("mitm.start-stop"),
             .flexibleSpace,
+            .init("mitm.local-application"),
             .init("mitm.map-local"),
             .flexibleSpace,
             .init("mitm.command"),
@@ -545,6 +568,12 @@ extension RootViewController: NSToolbarDelegate {
             mapLocalToolbarItem.target = self
             mapLocalToolbarItem.action = #selector(openMapLocal)
             return mapLocalToolbarItem
+        case "mitm.local-application":
+            localApplicationToolbarItem.label = "Local Application"
+            localApplicationToolbarItem.image = NSImage(systemSymbolName: "app", accessibilityDescription: "Set local application")
+            localApplicationToolbarItem.target = self
+            localApplicationToolbarItem.action = #selector(showLocalApplication)
+            return localApplicationToolbarItem
         case "mitm.log-panel":
             return logPanelToolbarItem
         case "mitm.command":

@@ -13,7 +13,7 @@ private func sizeMapLocalDialog(_ window: NSWindow, for parent: NSWindow) {
         height: min(mapLocalDialogContentSize.height, availableContentSize.height)))
 }
 
-private func configurePlainTextInput(_ textView: NSTextView) {
+func configurePlainTextInput(_ textView: NSTextView) {
     textView.font = EditorFont.regular
     textView.isRichText = false
     textView.importsGraphics = false
