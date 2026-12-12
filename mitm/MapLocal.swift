@@ -150,7 +150,7 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
         }
         if identifier == "path" || identifier == "file" {
             let field = NSTextField(labelWithString: identifier == "path" ? entries[row].requestPath : entries[row].fileName)
-            field.font = EditorFont.systemContent
+            field.font = EditorFont.regular
             return field
         }
         if identifier == "delete" {

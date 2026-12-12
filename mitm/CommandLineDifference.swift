@@ -8,11 +8,12 @@ enum CommandLineDifference {
             if normalized.hasSuffix(" \\") { normalized.removeLast(2) }
             normalized = normalized.trimmingCharacters(in: .whitespaces)
             let indentation = index == 0 ? "" : "  "
+            let continuation = line.trimmingCharacters(in: .whitespaces).hasSuffix(" \\") ? " \\" : ""
             if let count = unmatched[normalized], count > 0 {
                 unmatched[normalized] = count - 1
-                return marker + indentation + normalized
+                return marker + " " + indentation + normalized + continuation
             }
-            return indentation + normalized
+            return indentation + normalized + continuation
         }.joined(separator: "\n")
     }
 
