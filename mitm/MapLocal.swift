@@ -158,9 +158,21 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
         let controller = MapLocalEditorWindowController(entry: original, responseBody: responseBody) { [weak self] updated, body in
             guard let self else { return false }
             do {
+                let existing = self.committedEntries.first {
+                    $0.requestPath == updated.requestPath && (index == nil || $0.fileName != original.fileName)
+                }
+                if existing != nil {
+                    let alert = NSAlert()
+                    alert.messageText = "Request path already exists"
+                    alert.informativeText = "\(updated.requestPath) already exists. Update the existing record with this response body?"
+                    alert.addButton(withTitle: "Update")
+                    alert.addButton(withTitle: "Cancel")
+                    guard alert.runModal() == .alertFirstButtonReturn else { return false }
+                }
                 let fileName = self.makeFileName(for: updated.requestPath)
                 let isOriginalFile = index != nil && fileName == original.fileName
-                if !isOriginalFile && (self.committedEntries.contains(where: { $0.fileName == fileName }) || FileManager.default.fileExists(atPath: self.responseURL(fileName).path)) {
+                let isExistingFile = existing?.fileName == fileName
+                if !isOriginalFile && !isExistingFile && (self.committedEntries.contains(where: { $0.fileName == fileName }) || FileManager.default.fileExists(atPath: self.responseURL(fileName).path)) {
                     let alert = NSAlert()
                     alert.messageText = "File name already exists"
                     alert.informativeText = "\(fileName) already exists. Change the request path before saving."
@@ -172,7 +184,16 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
                 try self.writeResponse(body, to: fileName)
                 var updatedEntries = self.entries
                 var savedEntries = self.committedEntries
-                if let index {
+                if let existing {
+                    var replacement = savedEntry
+                    replacement.enabled = existing.enabled
+                    savedEntries.removeAll { $0.fileName == existing.fileName || (index != nil && $0.fileName == original.fileName) }
+                    savedEntries.append(replacement)
+                    let pendingEnabled = updatedEntries.first { $0.fileName == existing.fileName }?.enabled
+                    updatedEntries.removeAll { $0.fileName == existing.fileName || (index != nil && $0.fileName == original.fileName) }
+                    replacement.enabled = pendingEnabled ?? existing.enabled
+                    if !self.deletedFileNames.contains(existing.fileName) { updatedEntries.append(replacement) }
+                } else if let index {
                     updatedEntries[index] = savedEntry
                     if let committedIndex = savedEntries.firstIndex(where: { $0.fileName == original.fileName }) {
                         var committedEntry = savedEntry
@@ -186,6 +207,12 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
                 try self.configuration.saveMapLocalEntries(savedEntries)
                 if index != nil, fileName != original.fileName {
                     try? FileManager.default.removeItem(at: self.responseURL(original.fileName))
+                }
+                if let existing, existing.fileName != fileName {
+                    try? FileManager.default.removeItem(at: self.responseURL(existing.fileName))
+                    if self.deletedFileNames.remove(existing.fileName) != nil {
+                        self.deletedFileNames.insert(fileName)
+                    }
                 }
                 self.entries = updatedEntries
                 self.committedEntries = savedEntries
