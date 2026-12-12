@@ -147,6 +147,7 @@ final class RootViewController: NSViewController {
         toolbar.delegate = self
         toolbar.displayMode = .iconOnly
         window.toolbar = toolbar
+        window.titleVisibility = .hidden
         windowToolbar = toolbar
         updateLogPanelToolbarItems()
     }
@@ -629,7 +630,6 @@ extension RootViewController: NSToolbarDelegate {
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         [
             .init("mitm.start-stop"),
-            .flexibleSpace,
             .init("mitm.local-application"),
             .init("mitm.map-local"),
             .init("mitm.command"),
