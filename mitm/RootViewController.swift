@@ -399,6 +399,7 @@ final class RootViewController: NSViewController {
         let command = lines.joined(separator: " \\\n")
         let textView = NSTextView()
         textView.isRichText = false
+        textView.font = EditorFont.regular
         textView.isEditable = false
         textView.isSelectable = true
         textView.string = command

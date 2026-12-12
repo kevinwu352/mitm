@@ -14,6 +14,7 @@ private func sizeMapLocalDialog(_ window: NSWindow, for parent: NSWindow) {
 }
 
 private func configurePlainTextInput(_ textView: NSTextView) {
+    textView.font = EditorFont.regular
     textView.isRichText = false
     textView.importsGraphics = false
     textView.smartInsertDeleteEnabled = false
@@ -415,6 +416,7 @@ final class MapLocalEditorWindowController: NSWindowController, NSWindowDelegate
         fieldEditor.isFieldEditor = true
         pathField.isAutomaticTextCompletionEnabled = false
         pathField.allowsWritingTools = false
+        pathField.font = EditorFont.regular
         bodyView.isVerticallyResizable = true
         bodyView.isHorizontallyResizable = false
         bodyView.autoresizingMask = [.width]

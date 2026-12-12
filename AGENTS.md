@@ -12,3 +12,4 @@
 - Exception: use the system toolbar's icon-only display mode to hide item titles. Keep item labels and accessibility descriptions available.
 - Exception: use the standard NSTextField rounded bezel and background for toolbar input fields so they remain visibly editable. Use system-provided rendering without custom colors or border styling.
 - Preserve the system appearance of application-owned WebKit status pages. Do not inject styles into the mitmweb interface.
+- Exception: use the bundled Inconsolata font at the system font size for native text inputs and the mitmweb command display. Keep WebView content unchanged.
