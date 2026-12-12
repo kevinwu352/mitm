@@ -93,8 +93,8 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
         scrollView.hasVerticalScroller = true
         scrollView.documentView = tableView
         scrollView.translatesAutoresizingMaskIntoConstraints = false
-        tableView.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
-        let enabledColumn = column("Enabled", identifier: "enabled", width: 80)
+        tableView.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
+        let enabledColumn = column("On", identifier: "enabled", width: 24)
         enabledColumn.resizingMask = [.userResizingMask]
         let pathColumn = column("Path", identifier: "path", width: 275)
         pathColumn.resizingMask = [.userResizingMask, .autoresizingMask]
