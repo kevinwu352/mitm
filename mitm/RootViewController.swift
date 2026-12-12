@@ -432,9 +432,9 @@ extension RootViewController: NSToolbarDelegate {
             .flexibleSpace,
             .space,
             .init("mitm.start-stop"),
+            .init("mitm.map-local"),
             .init("mitm.clear-logs"),
-            .init("mitm.log-panel"),
-            .init("mitm.map-local")
+            .init("mitm.log-panel")
         ]
     }
 
@@ -442,10 +442,10 @@ extension RootViewController: NSToolbarDelegate {
         [
             .init("mitm.start-stop"),
             .flexibleSpace,
+            .init("mitm.map-local"),
             .flexibleSpace,
             .init("mitm.clear-logs"),
-            .init("mitm.log-panel"),
-            .init("mitm.map-local")
+            .init("mitm.log-panel")
         ]
     }
 
