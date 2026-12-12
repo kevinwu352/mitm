@@ -135,20 +135,7 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
             guard let self else { return }
             let fileName = self.makeFileName(for: parsed.requestPath)
             let entry = MapLocalEntry(requestPath: parsed.requestPath, fileName: fileName, enabled: true)
-            do {
-                try self.writeResponse(parsed.responseBody, to: fileName)
-                self.entries.append(entry)
-                self.committedEntries.append(entry)
-                try self.configuration.saveMapLocalEntries(self.committedEntries)
-                self.originalFileNames.insert(fileName)
-                self.onEntriesConfirmed?(self.committedEntries)
-                self.reload()
-                let entryIndex = self.entries.count - 1
-                self.editEntry(at: entryIndex)
-            } catch {
-                let alert = NSAlert(error: error)
-                alert.runModal()
-            }
+            self.editEntry(entry, responseBody: parsed.responseBody, at: nil)
         }
         inputWindowController = controller
         controller.showAsSheet(for: window) { [weak self] in
@@ -164,21 +151,31 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
 
     private func editEntry(at index: Int) {
         let original = entries[index]
-        let controller = MapLocalEditorWindowController(entry: original, responseBody: readResponse(fileName: original.fileName)) { [weak self] updated, body in
+        editEntry(original, responseBody: readResponse(fileName: original.fileName), at: index)
+    }
+
+    private func editEntry(_ original: MapLocalEntry, responseBody: String, at index: Int?) {
+        let controller = MapLocalEditorWindowController(entry: original, responseBody: responseBody) { [weak self] updated, body in
             guard let self else { return }
             do {
-                let fileName = self.makeFileName(for: updated.requestPath, excluding: original.fileName)
+                let fileName = self.makeFileName(for: updated.requestPath, excluding: index == nil ? nil : original.fileName)
                 let savedEntry = MapLocalEntry(requestPath: updated.requestPath, fileName: fileName, enabled: updated.enabled)
                 try self.writeResponse(body, to: fileName)
                 var updatedEntries = self.entries
-                updatedEntries[index] = savedEntry
                 var savedEntries = self.committedEntries
-                if let committedIndex = savedEntries.firstIndex(where: { $0.fileName == original.fileName }) {
-                    savedEntries[committedIndex] = savedEntry
-                    updatedEntries = savedEntries
+                if let index {
+                    updatedEntries[index] = savedEntry
+                    if let committedIndex = savedEntries.firstIndex(where: { $0.fileName == original.fileName }) {
+                        var committedEntry = savedEntry
+                        committedEntry.enabled = savedEntries[committedIndex].enabled
+                        savedEntries[committedIndex] = committedEntry
+                    }
+                } else {
+                    updatedEntries.append(savedEntry)
+                    savedEntries.append(savedEntry)
                 }
                 try self.configuration.saveMapLocalEntries(savedEntries)
-                if fileName != original.fileName {
+                if index != nil, fileName != original.fileName {
                     try? FileManager.default.removeItem(at: self.responseURL(original.fileName))
                 }
                 self.entries = updatedEntries
