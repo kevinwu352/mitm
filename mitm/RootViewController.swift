@@ -410,18 +410,19 @@ final class RootViewController: NSViewController {
     }
 
     private func mitmwebArguments(token: String) -> [String] {
-        var arguments = [
+        let generalArguments = [
             "--web-host", "127.0.0.1", "--web-port", "8081",
-            "--no-web-open-browser", "--set", "web_password=\(token)",
-            "--mode", "regular"
+            "--no-web-open-browser", "--set", "web_password=\(token)"
         ]
+        var modeArguments = ["--mode", "regular"]
         if !localApplicationName.isEmpty {
-            arguments.append(contentsOf: ["--mode", "local:\(localApplicationName)"])
+            modeArguments.append(contentsOf: ["--mode", "local:\(localApplicationName)"])
         }
+        var mapLocalArguments: [String] = []
         for entry in mapLocalEntries {
-            arguments.append(contentsOf: ["--map-local", "|\(entry.requestPath)|\(configuration.mapLocalDirectoryURL.appendingPathComponent(entry.fileName).path)"])
+            mapLocalArguments.append(contentsOf: ["--map-local", "|\(entry.requestPath)|\(configuration.mapLocalDirectoryURL.appendingPathComponent(entry.fileName).path)"])
         }
-        return arguments
+        return generalArguments + modeArguments + mapLocalArguments
     }
 
     @objc private func showMitmwebCommand() {
@@ -451,7 +452,7 @@ final class RootViewController: NSViewController {
             let current = formatCommand(executable: executable, arguments: process.arguments ?? [])
             let markedLatest = CommandLineDifference.marking(latest, comparedTo: current, marker: "+")
             let markedCurrent = CommandLineDifference.marking(current, comparedTo: latest, marker: "−")
-            command = "Current Command (− marks differences)\n\n\(markedCurrent)\n\nLatest Command (+ marks differences)\n\n\(markedLatest)"
+            command = "Current Command\n\n\(markedCurrent)\n\nLatest Command\n\n\(markedLatest)"
         } else {
             command = latest
         }

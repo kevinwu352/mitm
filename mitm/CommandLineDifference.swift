@@ -3,15 +3,16 @@ import Foundation
 enum CommandLineDifference {
     static func marking(_ command: String, comparedTo other: String, marker: String) -> String {
         var unmatched = Dictionary(lines(in: command, excluding: other).map { ($0, 1) }, uniquingKeysWith: +)
-        return command.components(separatedBy: .newlines).map { line in
+        return command.components(separatedBy: .newlines).enumerated().map { index, line in
             var normalized = line.trimmingCharacters(in: .whitespaces)
             if normalized.hasSuffix(" \\") { normalized.removeLast(2) }
             normalized = normalized.trimmingCharacters(in: .whitespaces)
+            let indentation = index == 0 ? "" : "  "
             if let count = unmatched[normalized], count > 0 {
                 unmatched[normalized] = count - 1
-                return marker + " " + line
+                return marker + indentation + normalized
             }
-            return "  " + line
+            return indentation + normalized
         }.joined(separator: "\n")
     }
 
