@@ -24,6 +24,8 @@ final class RootViewController: NSViewController {
     private let commandToolbarItem = NSToolbarItem(itemIdentifier: NSToolbarItem.Identifier("mitm.command"))
     private var commandWindowController: NSWindowController?
     private var nextWebToken = UUID().uuidString
+    private let restartToolbarItem = NSToolbarItem(itemIdentifier: NSToolbarItem.Identifier("mitm.restart-required"))
+    private var runningCommand: MitmwebCommand?
     private var mapLocalEntries: [MapLocalEntry] = []
     private var mapLocalWindowController: MapLocalWindowController?
     private weak var windowToolbar: NSToolbar?
@@ -146,6 +148,7 @@ final class RootViewController: NSViewController {
         toolbar.displayMode = .iconOnly
         window.toolbar = toolbar
         windowToolbar = toolbar
+        updateCommandChangeIndicator()
         updateLogPanelToolbarItems()
     }
 
@@ -284,6 +287,7 @@ final class RootViewController: NSViewController {
                 self.mitmwebProcess = nil
                 self.isMitmwebRunning = false
                 self.webToken = nil
+                self.runningCommand = nil
                 self.updateStartStopToolbarItem()
                 if unexpectedExit {
                     self.webView.loadHTMLString(
@@ -298,6 +302,7 @@ final class RootViewController: NSViewController {
             try process.run()
             nextWebToken = UUID().uuidString
             mitmwebProcess = process
+            runningCommand = MitmwebCommand(executable: process.executableURL!.path, arguments: process.arguments ?? [])
             webToken = token
             isMitmwebRunning = true
             updateStartStopToolbarItem()
@@ -358,6 +363,40 @@ final class RootViewController: NSViewController {
         startStopToolbarItem.paletteLabel = startStopToolbarItem.label
         startStopToolbarItem.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: startStopToolbarItem.label)
         startStopToolbarItem.toolTip = startStopToolbarItem.label
+        updateCommandChangeIndicator()
+    }
+
+    private func commandHasChanged() -> Bool {
+        guard isMitmwebRunning, let runningCommand, let token = webToken else { return false }
+        return runningCommand != MitmwebCommand(executable: "/opt/homebrew/bin/mitmweb",
+                                                arguments: mitmwebArguments(token: token))
+    }
+
+    private func updateCommandChangeIndicator() {
+        guard let toolbar = windowToolbar else { return }
+        let index = toolbar.items.firstIndex { $0.itemIdentifier == restartToolbarItem.itemIdentifier }
+        if commandHasChanged() {
+            if index == nil { toolbar.insertItem(withItemIdentifier: restartToolbarItem.itemIdentifier, at: min(1, toolbar.items.count)) }
+        } else if let index {
+            toolbar.removeItem(at: index)
+        }
+    }
+
+    @objc private func confirmMitmwebRestart() {
+        guard commandHasChanged(), let window = view.window, window.attachedSheet == nil else { return }
+        let alert = NSAlert()
+        alert.messageText = "Restart mitmweb?"
+        alert.informativeText = "Configuration has changed. Restart mitmweb to apply the changes."
+        alert.addButton(withTitle: "Restart")
+        alert.addButton(withTitle: "Cancel")
+        Task { @MainActor in
+            guard await alert.beginSheetModal(for: window) == .alertFirstButtonReturn,
+                  commandHasChanged() else { return }
+            stopMitmweb { [weak self] in
+                self?.webView.loadHTMLString("<html><body>Starting mitmweb...</body></html>", baseURL: nil)
+                self?.startMitmweb()
+            }
+        }
     }
 
     private func saveConfiguration() {
@@ -387,7 +426,6 @@ final class RootViewController: NSViewController {
 
     @objc private func showMitmwebCommand() {
         let process = mitmwebProcess
-        let arguments = process?.isRunning == true ? process?.arguments ?? [] : mitmwebArguments(token: nextWebToken)
         let executable = process?.executableURL?.path ?? "/opt/homebrew/bin/mitmweb"
         func shellQuote(_ value: String) -> String {
             if !value.isEmpty, value.range(of: "^[A-Za-z0-9_./:=@%+-]+$", options: .regularExpression) != nil {
@@ -395,15 +433,28 @@ final class RootViewController: NSViewController {
             }
             return "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
         }
-        var lines = [shellQuote(executable)]
-        for argument in arguments {
-            if argument.hasPrefix("--") {
-                lines.append("  " + shellQuote(argument))
-            } else {
-                lines[lines.count - 1] += " " + shellQuote(argument)
+        func formatCommand(executable: String, arguments: [String]) -> String {
+            var lines = [shellQuote(executable)]
+            for argument in arguments {
+                if argument.hasPrefix("--") {
+                    lines.append("  " + shellQuote(argument))
+                } else {
+                    lines[lines.count - 1] += " " + shellQuote(argument)
+                }
             }
+            return lines.joined(separator: " \\\n")
         }
-        let command = lines.joined(separator: " \\\n")
+        let latest = formatCommand(executable: "/opt/homebrew/bin/mitmweb",
+                                   arguments: mitmwebArguments(token: process?.isRunning == true ? webToken ?? nextWebToken : nextWebToken))
+        let command: String
+        if let process, process.isRunning {
+            let current = formatCommand(executable: executable, arguments: process.arguments ?? [])
+            let markedLatest = CommandLineDifference.marking(latest, comparedTo: current, marker: "+")
+            let markedCurrent = CommandLineDifference.marking(current, comparedTo: latest, marker: "−")
+            command = "Current Command (− marks differences)\n\n\(markedCurrent)\n\nLatest Command (+ marks differences)\n\n\(markedLatest)"
+        } else {
+            command = latest
+        }
         let textView = NSTextView()
         textView.isRichText = false
         textView.font = EditorFont.regular
@@ -419,7 +470,7 @@ final class RootViewController: NSViewController {
         scrollView.hasVerticalScroller = true
         scrollView.documentView = textView
         if commandWindowController == nil {
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 300),
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 820, height: 600),
                                   styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
             window.title = "Command"
             commandWindowController = NSWindowController(window: window)
@@ -444,6 +495,11 @@ final class RootViewController: NSViewController {
             buttons.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12)
         ])
         if let mainWindow = view.window, window.sheetParent == nil {
+            window.maxSize = mainWindow.frame.size
+            var frame = window.frame
+            frame.size.width = min(frame.width, mainWindow.frame.width)
+            frame.size.height = min(frame.height, mainWindow.frame.height)
+            window.setFrame(frame, display: false)
             mainWindow.beginSheet(window)
         }
     }
@@ -463,6 +519,7 @@ final class RootViewController: NSViewController {
                 guard let name = await alert.present(for: window) else { return }
                 try configuration.saveLocalApplicationName(name)
                 localApplicationName = name
+                updateCommandChangeIndicator()
             } catch {
                 await NSAlert(error: error).beginSheetModal(for: window)
             }
@@ -477,6 +534,7 @@ final class RootViewController: NSViewController {
         }
         mapLocalWindowController?.onEntriesConfirmed = { [weak self] entries in
             self?.mapLocalEntries = entries.filter(\.enabled)
+            self?.updateCommandChangeIndicator()
         }
         if let mainWindow = view.window, let mapLocalWindow = mapLocalWindowController?.window,
            mapLocalWindow.sheetParent == nil {
@@ -536,6 +594,7 @@ extension RootViewController: NSToolbarDelegate {
             .flexibleSpace,
             .space,
             .init("mitm.start-stop"),
+            .init("mitm.restart-required"),
             .init("mitm.local-application"),
             .init("mitm.map-local"),
             .init("mitm.command"),
@@ -562,6 +621,13 @@ extension RootViewController: NSToolbarDelegate {
         switch itemIdentifier.rawValue {
         case "mitm.start-stop":
             return startStopToolbarItem
+        case "mitm.restart-required":
+            restartToolbarItem.label = "Restart Required"
+            restartToolbarItem.toolTip = "Configuration changed. Restart mitmweb to apply."
+            restartToolbarItem.image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: "Configuration changed. Restart required")
+            restartToolbarItem.target = self
+            restartToolbarItem.action = #selector(confirmMitmwebRestart)
+            return restartToolbarItem
         case "mitm.map-local":
             mapLocalToolbarItem.label = "Map Local"
             mapLocalToolbarItem.image = NSImage(systemSymbolName: "list.bullet.rectangle", accessibilityDescription: "Map Local")
