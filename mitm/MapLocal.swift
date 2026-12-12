@@ -289,7 +289,11 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
         reload()
         dismiss()
     }
-    private func dismiss() { window?.orderOut(nil) }
+    private func dismiss() {
+        guard let window else { return }
+        window.sheetParent?.endSheet(window)
+        window.orderOut(nil)
+    }
     func windowShouldClose(_ sender: NSWindow) -> Bool { cancel(); return false }
 }
 
