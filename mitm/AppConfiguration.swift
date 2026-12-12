@@ -19,15 +19,34 @@ struct AppConfiguration {
         directoryURL.appendingPathComponent(".config.yaml")
     }
 
-    var mapLocalDirectoryURL: URL { directoryURL.appendingPathComponent("map-local", isDirectory: true) }
+    var mapLocalDirectoryURL: URL { directoryURL }
 
     func prepareFiles() throws {
         let fileManager = FileManager.default
         try fileManager.createDirectory(at: directoryURL, withIntermediateDirectories: true)
-        try fileManager.createDirectory(at: mapLocalDirectoryURL, withIntermediateDirectories: true)
 
         if !fileManager.fileExists(atPath: configurationURL.path) {
             try save(AppSettings())
+        }
+        try migrateMapLocalFiles()
+    }
+
+    private func migrateMapLocalFiles() throws {
+        let fileManager = FileManager.default
+        let previousDirectory = directoryURL.appendingPathComponent("map-local", isDirectory: true)
+        let settings = try load()
+        for entry in settings.mapLocalEntries {
+            let source = previousDirectory.appendingPathComponent(entry.fileName)
+            let destination = directoryURL.appendingPathComponent(entry.fileName)
+            guard fileManager.fileExists(atPath: source.path) else { continue }
+            if fileManager.fileExists(atPath: destination.path) {
+                guard try Data(contentsOf: source) == Data(contentsOf: destination) else {
+                    throw CocoaError(.fileWriteFileExists, userInfo: [NSFilePathErrorKey: destination.path])
+                }
+                try fileManager.removeItem(at: source)
+            } else {
+                try fileManager.moveItem(at: source, to: destination)
+            }
         }
     }
 
