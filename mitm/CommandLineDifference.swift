@@ -7,13 +7,12 @@ enum CommandLineDifference {
             var normalized = line.trimmingCharacters(in: .whitespaces)
             if normalized.hasSuffix(" \\") { normalized.removeLast(2) }
             normalized = normalized.trimmingCharacters(in: .whitespaces)
-            let indentation = index == 0 ? "" : "  "
             let continuation = line.trimmingCharacters(in: .whitespaces).hasSuffix(" \\") ? " \\" : ""
             if let count = unmatched[normalized], count > 0 {
                 unmatched[normalized] = count - 1
-                return marker + " " + indentation + normalized + continuation
+                return marker + " " + normalized + continuation
             }
-            return indentation + normalized + continuation
+            return (index == 0 ? "" : "  ") + normalized + continuation
         }.joined(separator: "\n")
     }
 
