@@ -1,5 +1,7 @@
 import Cocoa
 
+private let mapLocalDialogContentSize = NSSize(width: 650, height: 320)
+
 private func configurePlainTextInput(_ textView: NSTextView) {
     textView.isRichText = false
     textView.importsGraphics = false
@@ -295,6 +297,11 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
         window.orderOut(nil)
     }
     func windowShouldClose(_ sender: NSWindow) -> Bool { cancel(); return false }
+
+    func window(_ window: NSWindow, willPositionSheet sheet: NSWindow, using rect: NSRect) -> NSRect {
+        guard let contentView = window.contentView else { return rect }
+        return NSRect(x: rect.origin.x, y: contentView.frame.maxY, width: rect.width, height: 0)
+    }
 }
 
 final class MapLocalInputWindowController: NSWindowController {
@@ -318,7 +325,7 @@ final class MapLocalInputWindowController: NSWindowController {
 
     init(completion: @escaping (ParsedMapLocalResponse) -> Void) {
         self.completion = completion
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 650, height: 430), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: mapLocalDialogContentSize), styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = "New Map Local"
         super.init(window: window)
         buildInterface()
@@ -382,7 +389,7 @@ final class MapLocalEditorWindowController: NSWindowController, NSWindowDelegate
     private let fieldEditor = NSTextView()
     init(entry: MapLocalEntry, responseBody: String, completion: @escaping (MapLocalEntry, String) async -> Bool) {
         self.entry = entry; self.responseBody = responseBody; self.completion = completion
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 400), styleMask: [.titled, .closable], backing: .buffered, defer: false); window.title = "Edit Map Local"
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: mapLocalDialogContentSize), styleMask: [.titled, .closable], backing: .buffered, defer: false); window.title = "Edit Map Local"
         super.init(window: window); buildInterface()
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
