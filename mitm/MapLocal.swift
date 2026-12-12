@@ -160,14 +160,21 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
         let controller = MapLocalEditorWindowController(entry: original, responseBody: responseBody) { [weak self] updated, body in
             guard let self else { return false }
             do {
+                let matchingEntry = self.committedEntries.first {
+                    $0.requestPath == updated.requestPath
+                }
                 let existing = self.committedEntries.first {
                     $0.requestPath == updated.requestPath && (index == nil || $0.fileName != original.fileName)
                 }
-                if existing != nil {
+                if let matchingEntry {
+                    let existingBody = try String(contentsOf: self.responseURL(matchingEntry.fileName), encoding: .utf8)
+                    let isSameBody = existingBody == body
                     let alert = NSAlert()
                     alert.messageText = "Request path already exists"
-                    alert.informativeText = "\(updated.requestPath) already exists. Update the existing record with this response body?"
-                    alert.addButton(withTitle: "Update")
+                    alert.informativeText = isSameBody
+                        ? "\(updated.requestPath) already has the same response body. Confirm saving?"
+                        : "\(updated.requestPath) already exists. Update the existing record with this response body?"
+                    alert.addButton(withTitle: isSameBody ? "Confirm" : "Update")
                     alert.addButton(withTitle: "Cancel")
                     guard let editorWindow = self.editorWindowController?.window,
                           await alert.beginSheetModal(for: editorWindow) == .alertFirstButtonReturn else { return false }
