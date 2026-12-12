@@ -610,7 +610,6 @@ extension RootViewController: NSToolbarDelegate {
             .flexibleSpace,
             .init("mitm.local-application"),
             .init("mitm.map-local"),
-            .flexibleSpace,
             .init("mitm.command"),
             .flexibleSpace,
             .init("mitm.clear-logs"),
@@ -631,13 +630,13 @@ extension RootViewController: NSToolbarDelegate {
             return restartToolbarItem
         case "mitm.map-local":
             mapLocalToolbarItem.label = "Map Local"
-            mapLocalToolbarItem.image = NSImage(systemSymbolName: "list.bullet.rectangle", accessibilityDescription: "Map Local")
+            mapLocalToolbarItem.image = NSImage(systemSymbolName: "list.bullet", accessibilityDescription: "Map Local")
             mapLocalToolbarItem.target = self
             mapLocalToolbarItem.action = #selector(openMapLocal)
             return mapLocalToolbarItem
         case "mitm.local-application":
             localApplicationToolbarItem.label = "Local Application"
-            localApplicationToolbarItem.image = NSImage(systemSymbolName: "app", accessibilityDescription: "Set local application")
+            localApplicationToolbarItem.image = NSImage(systemSymbolName: "app.badge", accessibilityDescription: "Set local application")
             localApplicationToolbarItem.target = self
             localApplicationToolbarItem.action = #selector(showLocalApplication)
             return localApplicationToolbarItem
