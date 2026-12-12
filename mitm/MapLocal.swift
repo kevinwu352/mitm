@@ -93,8 +93,8 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
         scrollView.documentView = tableView
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         tableView.addTableColumn(column("Enabled", identifier: "enabled", width: 70))
-        tableView.addTableColumn(column("Request Path", identifier: "path", width: 360))
-        tableView.addTableColumn(column("File", identifier: "file", width: 190))
+        tableView.addTableColumn(column("Path", identifier: "path", width: 275))
+        tableView.addTableColumn(column("File", identifier: "file", width: 275))
         tableView.addTableColumn(column("Delete", identifier: "delete", width: 70))
         tableView.headerView = NSTableHeaderView()
         tableView.gridStyleMask = [.solidHorizontalGridLineMask]
