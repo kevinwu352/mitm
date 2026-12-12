@@ -141,7 +141,7 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
             let entry = MapLocalEntry(id: parsed.id, requestPath: parsed.requestPath, fileName: fileName, enabled: true)
             self.editEntry(entry, responseBody: parsed.responseBody, at: nil)
         }
-        controller.reserveExistingIDs(Set(committedEntries.map(\.id) + entries.map(\.id)))
+        controller.generateID(from: committedEntries)
         inputWindowController = controller
         controller.showAsSheet(for: window) { [weak self] in
             self?.inputWindowController = nil
@@ -275,15 +275,17 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
 }
 
 final class MapLocalInputWindowController: NSWindowController {
-    private static var reservedIDs: Set<UInt64> = []
     private var recordID: UInt64?
 
-    func reserveExistingIDs(_ existingIDs: Set<UInt64>) {
+    func generateID(from savedEntries: [MapLocalEntry]) {
         guard recordID == nil else { return }
-        Self.reservedIDs.formUnion(existingIDs)
-        var candidate = UInt64.random(in: 1...UInt64.max)
-        while Self.reservedIDs.contains(candidate) { candidate = UInt64.random(in: 1...UInt64.max) }
-        Self.reservedIDs.insert(candidate)
+        let savedIDs = Set(savedEntries.map(\.id))
+        var candidate: UInt64 = 1
+        while savedIDs.contains(candidate) {
+            let nextID = candidate.addingReportingOverflow(1)
+            guard !nextID.overflow else { return }
+            candidate = nextID.partialValue
+        }
         recordID = candidate
     }
     private let completion: (ParsedMapLocalResponse) -> Void
@@ -330,7 +332,10 @@ final class MapLocalInputWindowController: NSWindowController {
             messageLabel.stringValue = "Could not find request path."
             return
         }
-        guard let recordID else { return }
+        guard let recordID else {
+            messageLabel.stringValue = "The maximum record ID has been reached."
+            return
+        }
         var response = parsed
         response.id = recordID
         parsedResponse = response
