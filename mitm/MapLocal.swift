@@ -1,12 +1,14 @@
 import Cocoa
 
 struct MapLocalEntry: Codable, Equatable {
+    let id: UInt64
     var requestPath: String
     var fileName: String
     var enabled: Bool
 }
 
 struct ParsedMapLocalResponse {
+    var id: UInt64 = 0
     var requestPath: String
     var responseBody: String
 }
@@ -136,9 +138,10 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
         let controller = MapLocalInputWindowController { [weak self] parsed in
             guard let self else { return }
             let fileName = self.makeFileName(for: parsed.requestPath)
-            let entry = MapLocalEntry(requestPath: parsed.requestPath, fileName: fileName, enabled: true)
+            let entry = MapLocalEntry(id: parsed.id, requestPath: parsed.requestPath, fileName: fileName, enabled: true)
             self.editEntry(entry, responseBody: parsed.responseBody, at: nil)
         }
+        controller.reserveExistingIDs(Set(committedEntries.map(\.id) + entries.map(\.id)))
         inputWindowController = controller
         controller.showAsSheet(for: window) { [weak self] in
             self?.inputWindowController = nil
@@ -160,29 +163,26 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
         let controller = MapLocalEditorWindowController(entry: original, responseBody: responseBody) { [weak self] updated, body in
             guard let self else { return false }
             do {
-                let matchingEntry = self.committedEntries.first {
-                    $0.requestPath == updated.requestPath
-                }
-                let existing = self.committedEntries.first {
-                    $0.requestPath == updated.requestPath && (index == nil || $0.fileName != original.fileName)
-                }
-                if let matchingEntry {
-                    let existingBody = try String(contentsOf: self.responseURL(matchingEntry.fileName), encoding: .utf8)
-                    let isSameBody = existingBody == body
+                let savedRecords = try self.configuration.load().mapLocalEntries
+                let current = savedRecords.first { $0.id == updated.id }
+                let other = savedRecords.first { $0.requestPath == updated.requestPath && $0.id != updated.id }
+                if other != nil {
                     let alert = NSAlert()
                     alert.messageText = "Request path already exists"
-                    alert.informativeText = isSameBody
-                        ? "\(updated.requestPath) already has the same response body. Confirm saving?"
-                        : "\(updated.requestPath) already exists. Update the existing record with this response body?"
-                    alert.addButton(withTitle: isSameBody ? "Confirm" : "Update")
+                    alert.informativeText = current == nil
+                        ? "Update the saved record at \(updated.requestPath) with this response body?"
+                        : "Merge these saved records at \(updated.requestPath) using this response body?"
+                    alert.addButton(withTitle: current == nil ? "Update" : "Merge")
                     alert.addButton(withTitle: "Cancel")
                     guard let editorWindow = self.editorWindowController?.window,
                           await alert.beginSheetModal(for: editorWindow) == .alertFirstButtonReturn else { return false }
                 }
                 let fileName = self.makeFileName(for: updated.requestPath)
-                let isOriginalFile = index != nil && fileName == original.fileName
-                let isExistingFile = existing?.fileName == fileName
-                if !isOriginalFile && !isExistingFile && (self.committedEntries.contains(where: { $0.fileName == fileName }) || FileManager.default.fileExists(atPath: self.responseURL(fileName).path)) {
+                let replacedIDs = Set([current?.id, other?.id].compactMap { $0 })
+                let replacedRecords = savedRecords.filter { replacedIDs.contains($0.id) }
+                let ownsFile = replacedRecords.contains { $0.fileName == fileName }
+                if savedRecords.contains(where: { $0.fileName == fileName && !replacedIDs.contains($0.id) }) ||
+                    (!ownsFile && FileManager.default.fileExists(atPath: self.responseURL(fileName).path)) {
                     let alert = NSAlert()
                     alert.messageText = "File name already exists"
                     alert.informativeText = "\(fileName) already exists. Change the request path before saving."
@@ -192,40 +192,26 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
                     }
                     return false
                 }
-                let savedEntry = MapLocalEntry(requestPath: updated.requestPath, fileName: fileName, enabled: updated.enabled)
+                let target = other ?? current
+                let savedEntry = MapLocalEntry(id: target?.id ?? updated.id, requestPath: updated.requestPath,
+                                              fileName: fileName, enabled: target?.enabled ?? updated.enabled)
                 try self.writeResponse(body, to: fileName)
-                var updatedEntries = self.entries
-                var savedEntries = self.committedEntries
-                if let existing {
-                    var replacement = savedEntry
-                    replacement.enabled = existing.enabled
-                    savedEntries.removeAll { $0.fileName == existing.fileName || (index != nil && $0.fileName == original.fileName) }
-                    savedEntries.append(replacement)
-                    let pendingEnabled = updatedEntries.first { $0.fileName == existing.fileName }?.enabled
-                    updatedEntries.removeAll { $0.fileName == existing.fileName || (index != nil && $0.fileName == original.fileName) }
-                    replacement.enabled = pendingEnabled ?? existing.enabled
-                    if !self.deletedFileNames.contains(existing.fileName) { updatedEntries.append(replacement) }
-                } else if let index {
-                    updatedEntries[index] = savedEntry
-                    if let committedIndex = savedEntries.firstIndex(where: { $0.fileName == original.fileName }) {
-                        var committedEntry = savedEntry
-                        committedEntry.enabled = savedEntries[committedIndex].enabled
-                        savedEntries[committedIndex] = committedEntry
-                    }
-                } else {
-                    updatedEntries.append(savedEntry)
-                    savedEntries.append(savedEntry)
-                }
+                var savedEntries = savedRecords.filter { !replacedIDs.contains($0.id) }
+                savedEntries.append(savedEntry)
                 try self.configuration.saveMapLocalEntries(savedEntries)
-                if index != nil, fileName != original.fileName {
-                    try? FileManager.default.removeItem(at: self.responseURL(original.fileName))
+                let pendingEnabled = self.entries.first { $0.id == savedEntry.id }?.enabled
+                let targetWasDeleted = target.map { self.deletedFileNames.contains($0.fileName) } ?? false
+                var updatedEntries = self.entries.filter { !replacedIDs.contains($0.id) }
+                if !targetWasDeleted {
+                    var draftEntry = savedEntry
+                    draftEntry.enabled = pendingEnabled ?? savedEntry.enabled
+                    updatedEntries.append(draftEntry)
                 }
-                if let existing, existing.fileName != fileName {
-                    try? FileManager.default.removeItem(at: self.responseURL(existing.fileName))
-                    if self.deletedFileNames.remove(existing.fileName) != nil {
-                        self.deletedFileNames.insert(fileName)
-                    }
+                for replaced in replacedRecords where replaced.fileName != fileName {
+                    try? FileManager.default.removeItem(at: self.responseURL(replaced.fileName))
+                    self.deletedFileNames.remove(replaced.fileName)
                 }
+                if targetWasDeleted { self.deletedFileNames.insert(fileName) }
                 self.entries = updatedEntries
                 self.committedEntries = savedEntries
                 self.originalFileNames = Set(savedEntries.map(\.fileName))
@@ -289,6 +275,17 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
 }
 
 final class MapLocalInputWindowController: NSWindowController {
+    private static var reservedIDs: Set<UInt64> = []
+    private var recordID: UInt64?
+
+    func reserveExistingIDs(_ existingIDs: Set<UInt64>) {
+        guard recordID == nil else { return }
+        Self.reservedIDs.formUnion(existingIDs)
+        var candidate = UInt64.random(in: 1...UInt64.max)
+        while Self.reservedIDs.contains(candidate) { candidate = UInt64.random(in: 1...UInt64.max) }
+        Self.reservedIDs.insert(candidate)
+        recordID = candidate
+    }
     private let completion: (ParsedMapLocalResponse) -> Void
     private var parsedResponse: ParsedMapLocalResponse?
     private let textView = NSTextView()
@@ -333,7 +330,10 @@ final class MapLocalInputWindowController: NSWindowController {
             messageLabel.stringValue = "Could not find request path."
             return
         }
-        parsedResponse = parsed
+        guard let recordID else { return }
+        var response = parsed
+        response.id = recordID
+        parsedResponse = response
         guard let window else { return }
         window.sheetParent?.endSheet(window, returnCode: .OK)
     }

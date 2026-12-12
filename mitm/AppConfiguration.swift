@@ -30,12 +30,14 @@ struct AppConfiguration {
         var fields: [String: String] = [:]
 
         func appendEntry() {
-            guard let path = fields["request_path"], path.hasPrefix("/"),
+            guard let idValue = fields["id"], let id = UInt64(idValue), id > 0,
+                  !settings.mapLocalEntries.contains(where: { $0.id == id }),
+                  let path = fields["request_path"], path.hasPrefix("/"),
                   let fileName = fields["file_name"], !fileName.isEmpty,
                   fileName == (fileName as NSString).lastPathComponent,
                   fileName != ".", fileName != "..",
                   let enabled = fields["enabled"], ["true", "false"].contains(enabled) else { return }
-            settings.mapLocalEntries.append(MapLocalEntry(requestPath: path, fileName: fileName, enabled: enabled == "true"))
+            settings.mapLocalEntries.append(MapLocalEntry(id: id, requestPath: path, fileName: fileName, enabled: enabled == "true"))
         }
 
         for rawLine in contents.components(separatedBy: .newlines) {
@@ -71,7 +73,8 @@ struct AppConfiguration {
         } else {
             lines.append("map_local_entries:")
             for entry in settings.mapLocalEntries {
-                lines.append("  - request_path: \(quote(entry.requestPath))")
+                lines.append("  - id: \(entry.id)")
+                lines.append("    request_path: \(quote(entry.requestPath))")
                 lines.append("    file_name: \(quote(entry.fileName))")
                 lines.append("    enabled: \(entry.enabled)")
             }
