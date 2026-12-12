@@ -19,6 +19,9 @@ final class RootViewController: NSViewController {
     private let logPanelToolbarItem = NSToolbarItem(itemIdentifier: NSToolbarItem.Identifier("mitm.log-panel"))
     private let clearLogsToolbarItem = NSToolbarItem(itemIdentifier: NSToolbarItem.Identifier("mitm.clear-logs"))
     private let mapLocalToolbarItem = NSToolbarItem(itemIdentifier: NSToolbarItem.Identifier("mitm.map-local"))
+    private let commandToolbarItem = NSToolbarItem(itemIdentifier: NSToolbarItem.Identifier("mitm.command"))
+    private var commandWindowController: NSWindowController?
+    private var nextWebToken = UUID().uuidString
     private var mapLocalEntries: [MapLocalEntry] = []
     private var mapLocalWindowController: MapLocalWindowController?
     private weak var windowToolbar: NSToolbar?
@@ -241,7 +244,7 @@ final class RootViewController: NSViewController {
 
     private func startMitmweb() {
         let process = Process()
-        let token = UUID().uuidString
+        let token = nextWebToken
         let outputPipe = Pipe()
         let sessionID = UUID()
         logSessionID = sessionID
@@ -268,17 +271,7 @@ final class RootViewController: NSViewController {
         }
 
         process.executableURL = URL(fileURLWithPath: "/opt/homebrew/bin/mitmweb")
-        process.arguments = [
-            "--web-host", "127.0.0.1",
-            "--web-port", "8081",
-            "--no-web-open-browser",
-            "--set", "web_password=\(token)",
-            "--mode", "regular"
-        ]
-
-        for entry in mapLocalEntries {
-            process.arguments?.append(contentsOf: ["--map-local", "|\(entry.requestPath)|\(configuration.mapLocalDirectoryURL.appendingPathComponent(entry.fileName).path)"])
-        }
+        process.arguments = mitmwebArguments(token: token)
 
         process.terminationHandler = { [weak self] process in
             DispatchQueue.main.async {
@@ -299,6 +292,7 @@ final class RootViewController: NSViewController {
 
         do {
             try process.run()
+            nextWebToken = UUID().uuidString
             mitmwebProcess = process
             webToken = token
             isMitmwebRunning = true
@@ -372,6 +366,54 @@ final class RootViewController: NSViewController {
         }
     }
 
+    private func mitmwebArguments(token: String) -> [String] {
+        var arguments = [
+            "--web-host", "127.0.0.1", "--web-port", "8081",
+            "--no-web-open-browser", "--set", "web_password=\(token)",
+            "--mode", "regular"
+        ]
+        for entry in mapLocalEntries {
+            arguments.append(contentsOf: ["--map-local", "|\(entry.requestPath)|\(configuration.mapLocalDirectoryURL.appendingPathComponent(entry.fileName).path)"])
+        }
+        return arguments
+    }
+
+    @objc private func showMitmwebCommand() {
+        let process = mitmwebProcess
+        let arguments = process?.isRunning == true ? process?.arguments ?? [] : mitmwebArguments(token: nextWebToken)
+        let executable = process?.executableURL?.path ?? "/opt/homebrew/bin/mitmweb"
+        let command = ([executable] + arguments).map {
+            "'" + $0.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        }.joined(separator: " ")
+        let textView = NSTextView()
+        textView.isRichText = false
+        textView.isEditable = false
+        textView.isSelectable = true
+        textView.string = command
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.autoresizingMask = [.width]
+        textView.textContainer?.widthTracksTextView = true
+        textView.setAccessibilityLabel("mitmweb command")
+        let scrollView = NSScrollView()
+        scrollView.hasVerticalScroller = true
+        scrollView.documentView = textView
+        if commandWindowController == nil {
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 300),
+                                  styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+            window.title = "mitmweb Command"
+            commandWindowController = NSWindowController(window: window)
+        }
+        guard let window = commandWindowController?.window else { return }
+        window.contentView = scrollView
+        if let mainWindow = view.window {
+            window.setFrameOrigin(NSPoint(x: mainWindow.frame.midX - window.frame.width / 2,
+                                          y: mainWindow.frame.midY - window.frame.height / 2))
+        }
+        commandWindowController?.showWindow(nil)
+        window.makeKeyAndOrderFront(nil)
+    }
+
     private func showMapLocalWindow() {
         if mapLocalWindowController == nil {
             mapLocalWindowController = MapLocalWindowController(configuration: configuration)
@@ -440,6 +482,7 @@ extension RootViewController: NSToolbarDelegate {
             .space,
             .init("mitm.start-stop"),
             .init("mitm.map-local"),
+            .init("mitm.command"),
             .init("mitm.clear-logs"),
             .init("mitm.log-panel")
         ]
@@ -450,6 +493,7 @@ extension RootViewController: NSToolbarDelegate {
             .init("mitm.start-stop"),
             .flexibleSpace,
             .init("mitm.map-local"),
+            .init("mitm.command"),
             .flexibleSpace,
             .init("mitm.clear-logs"),
             .init("mitm.log-panel")
@@ -468,6 +512,12 @@ extension RootViewController: NSToolbarDelegate {
             return mapLocalToolbarItem
         case "mitm.log-panel":
             return logPanelToolbarItem
+        case "mitm.command":
+            commandToolbarItem.label = "mitmweb Command"
+            commandToolbarItem.image = NSImage(systemSymbolName: "terminal", accessibilityDescription: "Show mitmweb command")
+            commandToolbarItem.target = self
+            commandToolbarItem.action = #selector(showMitmwebCommand)
+            return commandToolbarItem
         case "mitm.clear-logs":
             return clearLogsToolbarItem
         default:
