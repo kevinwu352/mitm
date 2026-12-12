@@ -93,10 +93,16 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
         scrollView.hasVerticalScroller = true
         scrollView.documentView = tableView
         scrollView.translatesAutoresizingMaskIntoConstraints = false
-        tableView.columnAutoresizingStyle = .noColumnAutoresizing
-        tableView.addTableColumn(column("Enabled", identifier: "enabled", width: 80))
-        tableView.addTableColumn(column("Path", identifier: "path", width: 275))
-        tableView.addTableColumn(column("File", identifier: "file", width: 275))
+        tableView.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
+        let enabledColumn = column("Enabled", identifier: "enabled", width: 80)
+        enabledColumn.resizingMask = [.userResizingMask]
+        let pathColumn = column("Path", identifier: "path", width: 275)
+        pathColumn.resizingMask = [.userResizingMask, .autoresizingMask]
+        let fileColumn = column("File", identifier: "file", width: 275)
+        fileColumn.resizingMask = [.userResizingMask, .autoresizingMask]
+        tableView.addTableColumn(enabledColumn)
+        tableView.addTableColumn(pathColumn)
+        tableView.addTableColumn(fileColumn)
         tableView.headerView = NSTableHeaderView()
         tableView.gridStyleMask = [.solidHorizontalGridLineMask]
         tableView.intercellSpacing.height = 6
@@ -122,21 +128,7 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
             buttons.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12), buttons.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12), buttons.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12)
         ])
         window?.contentView = content
-        updateColumnWidths()
         reload()
-    }
-
-    func windowDidResize(_ notification: Notification) {
-        updateColumnWidths()
-    }
-
-    private func updateColumnWidths() {
-        guard tableView.tableColumns.count == 3 else { return }
-        let edgeWidth: CGFloat = 80
-        tableView.tableColumns[0].width = edgeWidth
-        let middleWidth = max(0, (tableView.bounds.width - edgeWidth - tableView.intercellSpacing.width * 2) / 2)
-        tableView.tableColumns[1].width = middleWidth
-        tableView.tableColumns[2].width = middleWidth
     }
 
     func reloadEntries() {
