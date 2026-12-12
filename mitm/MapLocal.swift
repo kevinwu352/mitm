@@ -85,6 +85,10 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
         tableView.addTableColumn(column("File", identifier: "file", width: 190))
         tableView.addTableColumn(column("Delete", identifier: "delete", width: 70))
         tableView.headerView = NSTableHeaderView()
+        tableView.gridStyleMask = [.solidHorizontalGridLineMask]
+        tableView.intercellSpacing.height = 6
+        tableView.rowHeight = max(tableView.rowHeight,
+                                  NSButton(title: "Delete", target: nil, action: nil).intrinsicContentSize.height)
         tableView.delegate = self
         tableView.dataSource = self
         tableView.doubleAction = #selector(editSelected)
