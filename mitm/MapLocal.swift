@@ -72,15 +72,17 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
         let addButton = NSButton(title: "Add", target: self, action: #selector(addEntry))
         let confirmButton = NSButton(title: "Confirm", target: self, action: #selector(confirm))
         let cancelButton = NSButton(title: "Cancel", target: self, action: #selector(cancel))
+        confirmButton.keyEquivalent = "\r"
+        cancelButton.keyEquivalent = "\u{1b}"
         errorLabel.isHidden = true
-        let buttons = NSStackView(views: [addButton, NSView(), errorLabel, confirmButton, cancelButton])
+        let buttons = NSStackView(views: [addButton, NSView(), errorLabel, cancelButton, confirmButton])
         buttons.orientation = .horizontal
         buttons.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(scrollView)
         content.addSubview(buttons)
         NSLayoutConstraint.activate([
             scrollView.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12), scrollView.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12), scrollView.topAnchor.constraint(equalTo: content.topAnchor, constant: 12), scrollView.bottomAnchor.constraint(equalTo: buttons.topAnchor, constant: -12),
-            buttons.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12), buttons.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12), buttons.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12), buttons.heightAnchor.constraint(equalToConstant: 28)
+            buttons.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12), buttons.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12), buttons.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12)
         ])
         window?.contentView = content
         reload()
@@ -167,7 +169,8 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
                     alert.informativeText = "\(updated.requestPath) already exists. Update the existing record with this response body?"
                     alert.addButton(withTitle: "Update")
                     alert.addButton(withTitle: "Cancel")
-                    guard alert.runModal() == .alertFirstButtonReturn else { return false }
+                    guard let editorWindow = self.editorWindowController?.window,
+                          await alert.beginSheetModal(for: editorWindow) == .alertFirstButtonReturn else { return false }
                 }
                 let fileName = self.makeFileName(for: updated.requestPath)
                 let isOriginalFile = index != nil && fileName == original.fileName
@@ -177,7 +180,9 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
                     alert.messageText = "File name already exists"
                     alert.informativeText = "\(fileName) already exists. Change the request path before saving."
                     alert.addButton(withTitle: "OK")
-                    alert.runModal()
+                    if let editorWindow = self.editorWindowController?.window {
+                        await alert.beginSheetModal(for: editorWindow)
+                    }
                     return false
                 }
                 let savedEntry = MapLocalEntry(requestPath: updated.requestPath, fileName: fileName, enabled: updated.enabled)
@@ -222,7 +227,9 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
                 return true
             } catch {
                 let alert = NSAlert(error: error)
-                alert.runModal()
+                if let editorWindow = self.editorWindowController?.window {
+                    await alert.beginSheetModal(for: editorWindow)
+                }
                 return false
             }
         }
@@ -290,10 +297,18 @@ final class MapLocalInputWindowController: NSWindowController {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     private func buildInterface() {
         let scroll = NSScrollView(); scroll.hasVerticalScroller = true; scroll.documentView = textView; scroll.translatesAutoresizingMaskIntoConstraints = false
+        textView.isRichText = false
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.autoresizingMask = [.width]
+        textView.textContainer?.widthTracksTextView = true
+        textView.setAccessibilityLabel("HTTP request and response")
         let confirm = NSButton(title: "Confirm", target: self, action: #selector(confirmInput)); let cancel = NSButton(title: "Cancel", target: self, action: #selector(cancelInput))
-        let stack = NSStackView(views: [NSView(), messageLabel, confirm, cancel]); stack.translatesAutoresizingMaskIntoConstraints = false
+        confirm.keyEquivalent = "\r"
+        cancel.keyEquivalent = "\u{1b}"
+        let stack = NSStackView(views: [NSView(), messageLabel, cancel, confirm]); stack.translatesAutoresizingMaskIntoConstraints = false
         let content = NSView(); content.addSubview(scroll); content.addSubview(stack); window?.contentView = content
-        NSLayoutConstraint.activate([scroll.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12), scroll.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12), scroll.topAnchor.constraint(equalTo: content.topAnchor, constant: 12), scroll.bottomAnchor.constraint(equalTo: stack.topAnchor, constant: -12), stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12), stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12), stack.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12), stack.heightAnchor.constraint(equalToConstant: 28)])
+        NSLayoutConstraint.activate([scroll.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12), scroll.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12), scroll.topAnchor.constraint(equalTo: content.topAnchor, constant: 12), scroll.bottomAnchor.constraint(equalTo: stack.topAnchor, constant: -12), stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12), stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12), stack.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12)])
     }
     func showAsSheet(for parent: NSWindow?, onDismiss: @escaping () -> Void) {
         guard let parent, let window else { onDismiss(); return }
@@ -325,28 +340,48 @@ final class MapLocalInputWindowController: NSWindowController {
 final class MapLocalEditorWindowController: NSWindowController {
     private var entry: MapLocalEntry
     private let responseBody: String
-    private let completion: (MapLocalEntry, String) -> Bool
+    private let completion: (MapLocalEntry, String) async -> Bool
+    private var isSaving = false
     private let pathField = NSTextField()
     private let bodyView = NSTextView()
-    init(entry: MapLocalEntry, responseBody: String, completion: @escaping (MapLocalEntry, String) -> Bool) {
+    init(entry: MapLocalEntry, responseBody: String, completion: @escaping (MapLocalEntry, String) async -> Bool) {
         self.entry = entry; self.responseBody = responseBody; self.completion = completion
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 400), styleMask: [.titled, .closable], backing: .buffered, defer: false); window.title = "Edit Map Local"
         super.init(window: window); buildInterface()
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     private func buildInterface() {
-        pathField.stringValue = entry.requestPath; pathField.isBezeled = true; pathField.bezelStyle = .roundedBezel; pathField.translatesAutoresizingMaskIntoConstraints = false
+        bodyView.isRichText = false
+        bodyView.isVerticallyResizable = true
+        bodyView.isHorizontallyResizable = false
+        bodyView.autoresizingMask = [.width]
+        bodyView.textContainer?.widthTracksTextView = true
+        bodyView.setAccessibilityLabel("Response body")
+        pathField.setAccessibilityLabel("Request path")
+        pathField.stringValue = entry.requestPath; pathField.translatesAutoresizingMaskIntoConstraints = false
         let scroll = NSScrollView(); scroll.hasVerticalScroller = true; scroll.documentView = bodyView; scroll.translatesAutoresizingMaskIntoConstraints = false; bodyView.string = responseBody
-        let confirm = NSButton(title: "Confirm", target: self, action: #selector(confirmEdit)); let cancel = NSButton(title: "Cancel", target: self, action: #selector(cancelEdit)); let buttons = NSStackView(views: [NSView(), confirm, cancel]); buttons.translatesAutoresizingMaskIntoConstraints = false
+        let confirm = NSButton(title: "Confirm", target: self, action: #selector(confirmEdit)); let cancel = NSButton(title: "Cancel", target: self, action: #selector(cancelEdit)); confirm.keyEquivalent = "\r"; cancel.keyEquivalent = "\u{1b}"; let buttons = NSStackView(views: [NSView(), cancel, confirm]); buttons.translatesAutoresizingMaskIntoConstraints = false
         let content = NSView(); content.addSubview(pathField); content.addSubview(scroll); content.addSubview(buttons); window?.contentView = content
-        NSLayoutConstraint.activate([pathField.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12), pathField.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12), pathField.topAnchor.constraint(equalTo: content.topAnchor, constant: 12), pathField.heightAnchor.constraint(equalToConstant: 24), scroll.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12), scroll.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12), scroll.topAnchor.constraint(equalTo: pathField.bottomAnchor, constant: 12), scroll.bottomAnchor.constraint(equalTo: buttons.topAnchor, constant: -12), buttons.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12), buttons.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12), buttons.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12), buttons.heightAnchor.constraint(equalToConstant: 28)])
+        NSLayoutConstraint.activate([pathField.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12), pathField.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12), pathField.topAnchor.constraint(equalTo: content.topAnchor, constant: 12), scroll.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12), scroll.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12), scroll.topAnchor.constraint(equalTo: pathField.bottomAnchor, constant: 12), scroll.bottomAnchor.constraint(equalTo: buttons.topAnchor, constant: -12), buttons.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12), buttons.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12), buttons.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12)])
     }
     func showAsSheet(for parent: NSWindow?) { parent?.beginSheet(window!, completionHandler: nil) }
     @objc private func confirmEdit() {
         entry.requestPath = pathField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !entry.requestPath.isEmpty, completion(entry, bodyView.string) else { return }
-        window?.sheetParent?.endSheet(window!)
-        window?.close()
+        guard !entry.requestPath.isEmpty, !isSaving else { return }
+        let updatedEntry = entry
+        let responseBody = bodyView.string
+        isSaving = true
+        Task { @MainActor in
+            let saved = await completion(updatedEntry, responseBody)
+            isSaving = false
+            guard saved, let window else { return }
+            window.sheetParent?.endSheet(window)
+            window.close()
+        }
     }
-    @objc private func cancelEdit() { window?.sheetParent?.endSheet(window!); window?.close() }
+    @objc private func cancelEdit() {
+        guard !isSaving, let window else { return }
+        window.sheetParent?.endSheet(window)
+        window.close()
+    }
 }
