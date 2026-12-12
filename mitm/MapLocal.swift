@@ -118,7 +118,8 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
         closeButton.keyEquivalent = "\u{1b}"
         errorLabel.isHidden = true
         errorLabel.font = EditorFont.systemContent
-        let buttons = NSStackView(views: [addButton, NSView(), errorLabel, closeButton])
+        let clearButton = NSButton(title: "Clear", target: self, action: #selector(confirmClear))
+        let buttons = NSStackView(views: [addButton, clearButton, NSView(), errorLabel, closeButton])
         buttons.orientation = .horizontal
         buttons.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(scrollView)
@@ -365,6 +366,33 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
                 if !updatedEntries.contains(where: { $0.fileName == removed.fileName }),
                    FileManager.default.fileExists(atPath: fileURL.path) {
                     try FileManager.default.removeItem(at: fileURL)
+                }
+                self.errorLabel.isHidden = true
+            } catch {
+                self.errorLabel.stringValue = error.localizedDescription
+                self.errorLabel.isHidden = false
+            }
+        }
+    }
+
+    @objc private func confirmClear() {
+        guard let window else { return }
+        let alert = NSAlert()
+        alert.messageText = "Clear all Map Local entries?"
+        alert.informativeText = "This removes all entries and their response files."
+        alert.addButton(withTitle: "Clear")
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        Task { @MainActor in
+            guard await alert.beginSheetModal(for: window) == .alertFirstButtonReturn else { return }
+            do {
+                let fileNames = Set(self.entries.map(\.fileName))
+                try self.configuration.saveMapLocalEntries([])
+                self.entries = []
+                self.committedEntries = []
+                self.onEntriesConfirmed?([])
+                self.reload()
+                for fileName in fileNames {
+                    try? FileManager.default.removeItem(at: self.responseURL(fileName))
                 }
                 self.errorLabel.isHidden = true
             } catch {

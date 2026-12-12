@@ -636,7 +636,7 @@ extension RootViewController: NSToolbarDelegate {
             return mapLocalToolbarItem
         case "mitm.local-application":
             localApplicationToolbarItem.label = "Local Application"
-            localApplicationToolbarItem.image = NSImage(systemSymbolName: "app.badge", accessibilityDescription: "Set local application")
+            localApplicationToolbarItem.image = NSImage(systemSymbolName: "characters.lowercase", accessibilityDescription: "Set local application")
             localApplicationToolbarItem.target = self
             localApplicationToolbarItem.action = #selector(showLocalApplication)
             return localApplicationToolbarItem
