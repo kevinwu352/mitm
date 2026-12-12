@@ -29,6 +29,8 @@ struct AppConfiguration {
             try save(AppSettings())
         }
         try migrateMapLocalFiles()
+        let settings = try load()
+        try save(settings)
     }
 
     private func migrateMapLocalFiles() throws {
@@ -58,7 +60,11 @@ struct AppConfiguration {
         let contents = try String(contentsOf: configurationURL, encoding: .utf8)
         var settings = AppSettings()
 
-        for line in contents.split(whereSeparator: \.isNewline) {
+        let lines = contents.components(separatedBy: .newlines)
+        var lineIndex = 0
+        while lineIndex < lines.count {
+            let line = lines[lineIndex]
+            lineIndex += 1
             guard let separator = line.firstIndex(of: ":") else { continue }
             let key = String(line[..<separator]).trimmingCharacters(in: .whitespaces)
             let value = String(line[line.index(after: separator)...]).trimmingCharacters(in: .whitespaces)
@@ -67,9 +73,21 @@ struct AppConfiguration {
             case "log_panel_expanded":
                 settings.logPanelExpanded = value == "true"
             case "map_local_entries":
-                if let data = Data(base64Encoded: value), let entries = try? JSONDecoder().decode([MapLocalEntry].self, from: data) {
-                    settings.mapLocalEntries = entries
+                let data: Data
+                if value.hasPrefix("[") {
+                    var json = value
+                    while !json.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("]"), lineIndex < lines.count {
+                        json += "\n" + lines[lineIndex]
+                        lineIndex += 1
+                    }
+                    data = Data(json.utf8)
+                } else {
+                    guard let decoded = Data(base64Encoded: value) else {
+                        throw CocoaError(.fileReadCorruptFile)
+                    }
+                    data = decoded
                 }
+                settings.mapLocalEntries = try JSONDecoder().decode([MapLocalEntry].self, from: data)
             default:
                 continue
             }
@@ -81,7 +99,7 @@ struct AppConfiguration {
     func save(_ settings: AppSettings) throws {
         let contents = """
         log_panel_expanded: \(settings.logPanelExpanded)
-        map_local_entries: \(mapLocalEntriesValue(settings.mapLocalEntries))
+        map_local_entries: \(try mapLocalEntriesValue(settings.mapLocalEntries))
         """
         try Data(contents.utf8).write(to: configurationURL, options: .atomic)
     }
@@ -92,8 +110,10 @@ struct AppConfiguration {
         try save(settings)
     }
 
-    private func mapLocalEntriesValue(_ entries: [MapLocalEntry]) -> String {
-        guard let data = try? JSONEncoder().encode(entries) else { return "[]" }
-        return data.base64EncodedString()
+    private func mapLocalEntriesValue(_ entries: [MapLocalEntry]) throws -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        let data = try encoder.encode(entries)
+        return String(decoding: data, as: UTF8.self)
     }
 }
