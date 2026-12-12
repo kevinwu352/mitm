@@ -2,7 +2,7 @@ import Foundation
 
 struct AppSettings {
     var localApplicationName = ""
-    var logPanelExpanded = true
+    var logPanelExpanded = false
     var mapLocalEntries: [MapLocalEntry] = []
 }
 
