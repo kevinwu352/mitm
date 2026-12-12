@@ -1,6 +1,17 @@
 import Cocoa
 
-private let mapLocalDialogContentSize = NSSize(width: 650, height: 320)
+private let mapLocalDialogContentSize = NSSize(width: 700, height: 400)
+
+private func sizeMapLocalDialog(_ window: NSWindow, for parent: NSWindow) {
+    guard let contentView = parent.contentView else { return }
+    let availableFrame = NSRect(x: 0, y: 0,
+                                width: max(0, contentView.bounds.width - 24),
+                                height: max(0, contentView.bounds.height - 80))
+    let availableContentSize = window.contentRect(forFrameRect: availableFrame).size
+    window.setContentSize(NSSize(
+        width: min(mapLocalDialogContentSize.width, availableContentSize.width),
+        height: min(mapLocalDialogContentSize.height, availableContentSize.height)))
+}
 
 private func configurePlainTextInput(_ textView: NSTextView) {
     textView.isRichText = false
@@ -351,6 +362,7 @@ final class MapLocalInputWindowController: NSWindowController {
     }
     func showAsSheet(for parent: NSWindow?, onDismiss: @escaping () -> Void) {
         guard let parent, let window else { onDismiss(); return }
+        sizeMapLocalDialog(window, for: parent)
         parent.beginSheet(window) { [self] response in
             window.orderOut(nil)
             if response == .OK, let parsedResponse {
@@ -419,7 +431,11 @@ final class MapLocalEditorWindowController: NSWindowController, NSWindowDelegate
         fieldEditor
     }
 
-    func showAsSheet(for parent: NSWindow?) { parent?.beginSheet(window!, completionHandler: nil) }
+    func showAsSheet(for parent: NSWindow?) {
+        guard let parent, let window else { return }
+        sizeMapLocalDialog(window, for: parent)
+        parent.beginSheet(window, completionHandler: nil)
+    }
     @objc private func confirmEdit() {
         entry.requestPath = pathField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !entry.requestPath.isEmpty, !isSaving else { return }
