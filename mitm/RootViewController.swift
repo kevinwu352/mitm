@@ -382,9 +382,21 @@ final class RootViewController: NSViewController {
         let process = mitmwebProcess
         let arguments = process?.isRunning == true ? process?.arguments ?? [] : mitmwebArguments(token: nextWebToken)
         let executable = process?.executableURL?.path ?? "/opt/homebrew/bin/mitmweb"
-        let command = ([executable] + arguments).map {
-            "'" + $0.replacingOccurrences(of: "'", with: "'\\''") + "'"
-        }.joined(separator: " ")
+        func shellQuote(_ value: String) -> String {
+            if !value.isEmpty, value.range(of: "^[A-Za-z0-9_./:=@%+-]+$", options: .regularExpression) != nil {
+                return value
+            }
+            return "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        }
+        var lines = [shellQuote(executable)]
+        for argument in arguments {
+            if argument.hasPrefix("--") {
+                lines.append("  " + shellQuote(argument))
+            } else {
+                lines[lines.count - 1] += " " + shellQuote(argument)
+            }
+        }
+        let command = lines.joined(separator: " \\\n")
         let textView = NSTextView()
         textView.isRichText = false
         textView.isEditable = false
@@ -401,17 +413,37 @@ final class RootViewController: NSViewController {
         if commandWindowController == nil {
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 300),
                                   styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
-            window.title = "mitmweb Command"
+            window.title = "Command"
             commandWindowController = NSWindowController(window: window)
         }
         guard let window = commandWindowController?.window else { return }
-        window.contentView = scrollView
-        if let mainWindow = view.window {
-            window.setFrameOrigin(NSPoint(x: mainWindow.frame.midX - window.frame.width / 2,
-                                          y: mainWindow.frame.midY - window.frame.height / 2))
+        let closeButton = NSButton(title: "Close", target: self, action: #selector(closeCommandWindow))
+        closeButton.keyEquivalent = "\u{1b}"
+        let buttons = NSStackView(views: [NSView(), closeButton])
+        buttons.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        let content = NSView()
+        content.addSubview(scrollView)
+        content.addSubview(buttons)
+        window.contentView = content
+        NSLayoutConstraint.activate([
+            scrollView.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
+            scrollView.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
+            scrollView.topAnchor.constraint(equalTo: content.topAnchor, constant: 12),
+            scrollView.bottomAnchor.constraint(equalTo: buttons.topAnchor, constant: -12),
+            buttons.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
+            buttons.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
+            buttons.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12)
+        ])
+        if let mainWindow = view.window, window.sheetParent == nil {
+            mainWindow.beginSheet(window)
         }
-        commandWindowController?.showWindow(nil)
-        window.makeKeyAndOrderFront(nil)
+    }
+
+    @objc private func closeCommandWindow() {
+        guard let window = commandWindowController?.window else { return }
+        window.sheetParent?.endSheet(window)
+        window.orderOut(nil)
     }
 
     private func showMapLocalWindow() {
@@ -493,6 +525,7 @@ extension RootViewController: NSToolbarDelegate {
             .init("mitm.start-stop"),
             .flexibleSpace,
             .init("mitm.map-local"),
+            .flexibleSpace,
             .init("mitm.command"),
             .flexibleSpace,
             .init("mitm.clear-logs"),
