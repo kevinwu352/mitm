@@ -24,7 +24,6 @@ final class RootViewController: NSViewController {
     private let commandToolbarItem = NSToolbarItem(itemIdentifier: NSToolbarItem.Identifier("mitm.command"))
     private var commandWindowController: NSWindowController?
     private var nextWebToken = UUID().uuidString
-    private let restartToolbarItem = NSToolbarItem(itemIdentifier: NSToolbarItem.Identifier("mitm.restart-required"))
     private var runningCommand: MitmwebCommand?
     private var mapLocalEntries: [MapLocalEntry] = []
     private var mapLocalWindowController: MapLocalWindowController?
@@ -148,7 +147,6 @@ final class RootViewController: NSViewController {
         toolbar.displayMode = .iconOnly
         window.toolbar = toolbar
         windowToolbar = toolbar
-        updateCommandChangeIndicator()
         updateLogPanelToolbarItems()
     }
 
@@ -363,40 +361,6 @@ final class RootViewController: NSViewController {
         startStopToolbarItem.paletteLabel = startStopToolbarItem.label
         startStopToolbarItem.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: startStopToolbarItem.label)
         startStopToolbarItem.toolTip = startStopToolbarItem.label
-        updateCommandChangeIndicator()
-    }
-
-    private func commandHasChanged() -> Bool {
-        guard isMitmwebRunning, let runningCommand, let token = webToken else { return false }
-        return runningCommand != MitmwebCommand(executable: "/opt/homebrew/bin/mitmweb",
-                                                arguments: mitmwebArguments(token: token))
-    }
-
-    private func updateCommandChangeIndicator() {
-        guard let toolbar = windowToolbar else { return }
-        let index = toolbar.items.firstIndex { $0.itemIdentifier == restartToolbarItem.itemIdentifier }
-        if commandHasChanged() {
-            if index == nil { toolbar.insertItem(withItemIdentifier: restartToolbarItem.itemIdentifier, at: min(1, toolbar.items.count)) }
-        } else if let index {
-            toolbar.removeItem(at: index)
-        }
-    }
-
-    @objc private func confirmMitmwebRestart() {
-        guard commandHasChanged(), let window = view.window, window.attachedSheet == nil else { return }
-        let alert = NSAlert()
-        alert.messageText = "Restart mitmweb?"
-        alert.informativeText = "Configuration has changed. Restart mitmweb to apply the changes."
-        alert.addButton(withTitle: "Restart")
-        alert.addButton(withTitle: "Cancel")
-        Task { @MainActor in
-            guard await alert.beginSheetModal(for: window) == .alertFirstButtonReturn,
-                  commandHasChanged() else { return }
-            stopMitmweb { [weak self] in
-                self?.webView.loadHTMLString("<html><body>Starting mitmweb...</body></html>", baseURL: nil)
-                self?.startMitmweb()
-            }
-        }
     }
 
     private func saveConfiguration() {
@@ -520,8 +484,7 @@ final class RootViewController: NSViewController {
                 guard let name = await alert.present(for: window) else { return }
                 try configuration.saveLocalApplicationName(name)
                 localApplicationName = name
-                updateCommandChangeIndicator()
-            } catch {
+                    } catch {
                 await NSAlert(error: error).beginSheetModal(for: window)
             }
         }
@@ -535,7 +498,6 @@ final class RootViewController: NSViewController {
         }
         mapLocalWindowController?.onEntriesConfirmed = { [weak self] entries in
             self?.mapLocalEntries = entries.filter(\.enabled)
-            self?.updateCommandChangeIndicator()
         }
         if let mainWindow = view.window, let mapLocalWindow = mapLocalWindowController?.window,
            mapLocalWindow.sheetParent == nil {
@@ -595,7 +557,6 @@ extension RootViewController: NSToolbarDelegate {
             .flexibleSpace,
             .space,
             .init("mitm.start-stop"),
-            .init("mitm.restart-required"),
             .init("mitm.local-application"),
             .init("mitm.map-local"),
             .init("mitm.command"),
@@ -621,13 +582,6 @@ extension RootViewController: NSToolbarDelegate {
         switch itemIdentifier.rawValue {
         case "mitm.start-stop":
             return startStopToolbarItem
-        case "mitm.restart-required":
-            restartToolbarItem.label = "Restart Required"
-            restartToolbarItem.toolTip = "Configuration changed. Restart mitmweb to apply."
-            restartToolbarItem.image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: "Configuration changed. Restart required")
-            restartToolbarItem.target = self
-            restartToolbarItem.action = #selector(confirmMitmwebRestart)
-            return restartToolbarItem
         case "mitm.map-local":
             mapLocalToolbarItem.label = "Map Local"
             mapLocalToolbarItem.image = NSImage(systemSymbolName: "list.bullet", accessibilityDescription: "Map Local")
