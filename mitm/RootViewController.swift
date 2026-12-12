@@ -630,6 +630,7 @@ extension RootViewController: NSToolbarDelegate {
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         [
             .init("mitm.start-stop"),
+            .space,
             .init("mitm.local-application"),
             .init("mitm.map-local"),
             .init("mitm.command"),

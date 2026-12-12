@@ -19,5 +19,5 @@ if [[ ! -d "$app_path" ]]; then
   exit 1
 fi
 
-sudo ditto --rsrc --extattr --acl --delete "$app_path" "$install_path"
+sudo ditto --rsrc --extattr --acl "$app_path" "$install_path"
 echo "Installed to $install_path"
