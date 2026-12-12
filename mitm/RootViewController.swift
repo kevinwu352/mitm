@@ -381,6 +381,12 @@ final class RootViewController: NSViewController {
         mapLocalWindowController?.onEntriesConfirmed = { [weak self] entries in
             self?.mapLocalEntries = entries.filter(\.enabled)
         }
+        if let mainWindow = view.window, let mapLocalWindow = mapLocalWindowController?.window {
+            let origin = NSPoint(
+                x: mainWindow.frame.midX - mapLocalWindow.frame.width / 2,
+                y: mainWindow.frame.midY - mapLocalWindow.frame.height / 2)
+            mapLocalWindow.setFrameOrigin(origin)
+        }
         mapLocalWindowController?.showWindow(nil)
         mapLocalWindowController?.window?.makeKeyAndOrderFront(nil)
     }
