@@ -5,6 +5,7 @@
 
 import Cocoa
 import WebKit
+import Darwin
 
 final class RootViewController: NSViewController {
     private let configuration = AppConfiguration()
@@ -248,6 +249,10 @@ final class RootViewController: NSViewController {
     }
 
     private func startMitmweb() {
+        stopExistingMitmweb(onStopped: startMitmwebProcess)
+    }
+
+    private func startMitmwebProcess() {
         let process = Process()
         let token = nextWebToken
         let outputPipe = Pipe()
@@ -333,6 +338,62 @@ final class RootViewController: NSViewController {
                 }
             }
         }.resume()
+    }
+
+    private func stopExistingMitmweb(onStopped: @escaping () -> Void) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
+        process.arguments = ["-ti", "tcp:8081"]
+        let outputPipe = Pipe()
+        process.standardOutput = outputPipe
+        process.standardError = Pipe()
+
+        do {
+            try process.run()
+            let output = outputPipe.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            let processIDs = String(decoding: output, as: UTF8.self)
+                .split(whereSeparator: \.isNewline)
+                .compactMap { pid_t($0) }
+                .filter { $0 != getpid() && isMitmwebProcess($0) }
+            guard !processIDs.isEmpty else {
+                onStopped()
+                return
+            }
+
+            let signaledProcessIDs = processIDs.filter { kill($0, SIGTERM) == 0 }
+            waitForExistingMitmwebExit(signaledProcessIDs, onStopped: onStopped)
+        } catch {
+            onStopped()
+        }
+    }
+
+    private func isMitmwebProcess(_ processID: pid_t) -> Bool {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/ps")
+        process.arguments = ["-p", String(processID), "-o", "command="]
+        let outputPipe = Pipe()
+        process.standardOutput = outputPipe
+        process.standardError = Pipe()
+        do {
+            try process.run()
+            let output = outputPipe.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            return String(decoding: output, as: UTF8.self).localizedCaseInsensitiveContains("mitmweb")
+        } catch {
+            return false
+        }
+    }
+
+    private func waitForExistingMitmwebExit(_ processIDs: [pid_t], onStopped: @escaping () -> Void) {
+        let activeProcessIDs = processIDs.filter { kill($0, 0) == 0 }
+        guard !activeProcessIDs.isEmpty else {
+            onStopped()
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+            self.waitForExistingMitmwebExit(activeProcessIDs, onStopped: onStopped)
+        }
     }
 
     func stopMitmweb(onStopped: (() -> Void)? = nil) {
