@@ -36,6 +36,7 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
     private var tableView = NSTableView()
     private var errorLabel = NSTextField(labelWithString: "")
     private var editorWindowController: MapLocalEditorWindowController?
+    private var inputWindowController: MapLocalInputWindowController?
     private var originalFileNames: Set<String> = []
     private var deletedFileNames: Set<String> = []
 
@@ -143,13 +144,16 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
                 self.onEntriesConfirmed?(self.committedEntries)
                 self.reload()
                 let entryIndex = self.entries.count - 1
-                DispatchQueue.main.async { self.editEntry(at: entryIndex) }
+                self.editEntry(at: entryIndex)
             } catch {
                 let alert = NSAlert(error: error)
                 alert.runModal()
             }
         }
-        controller.showAsSheet(for: window)
+        inputWindowController = controller
+        controller.showAsSheet(for: window) { [weak self] in
+            self?.inputWindowController = nil
+        }
     }
 
     @objc private func editSelected() {
@@ -244,6 +248,7 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
 
 final class MapLocalInputWindowController: NSWindowController {
     private let completion: (ParsedMapLocalResponse) -> Void
+    private var parsedResponse: ParsedMapLocalResponse?
     private let textView = NSTextView()
     private let messageLabel = NSTextField(labelWithString: "")
 
@@ -262,9 +267,31 @@ final class MapLocalInputWindowController: NSWindowController {
         let content = NSView(); content.addSubview(scroll); content.addSubview(stack); window?.contentView = content
         NSLayoutConstraint.activate([scroll.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12), scroll.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12), scroll.topAnchor.constraint(equalTo: content.topAnchor, constant: 12), scroll.bottomAnchor.constraint(equalTo: stack.topAnchor, constant: -12), stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12), stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12), stack.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12), stack.heightAnchor.constraint(equalToConstant: 28)])
     }
-    func showAsSheet(for parent: NSWindow?) { parent?.beginSheet(window!, completionHandler: nil) }
-    @objc private func confirmInput() { guard let parsed = MapLocalParser.parse(textView.string) else { messageLabel.stringValue = "Could not find request path."; return }; completion(parsed); window?.sheetParent?.endSheet(window!); window?.close() }
-    @objc private func cancelInput() { window?.sheetParent?.endSheet(window!); window?.close() }
+    func showAsSheet(for parent: NSWindow?, onDismiss: @escaping () -> Void) {
+        guard let parent, let window else { onDismiss(); return }
+        parent.beginSheet(window) { [self] response in
+            window.orderOut(nil)
+            if response == .OK, let parsedResponse {
+                completion(parsedResponse)
+            }
+            onDismiss()
+        }
+    }
+
+    @objc private func confirmInput() {
+        guard let parsed = MapLocalParser.parse(textView.string) else {
+            messageLabel.stringValue = "Could not find request path."
+            return
+        }
+        parsedResponse = parsed
+        guard let window else { return }
+        window.sheetParent?.endSheet(window, returnCode: .OK)
+    }
+
+    @objc private func cancelInput() {
+        guard let window else { return }
+        window.sheetParent?.endSheet(window, returnCode: .cancel)
+    }
 }
 
 final class MapLocalEditorWindowController: NSWindowController {
