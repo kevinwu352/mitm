@@ -63,12 +63,13 @@ enum MapLocalParser {
     }
 }
 
-final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTableViewDataSource, NSTableViewDelegate {
+final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate {
     var onEntriesConfirmed: (([MapLocalEntry]) -> Void)?
     private let configuration: AppConfiguration
     private var entries: [MapLocalEntry]
     private var committedEntries: [MapLocalEntry]
     private var tableView = NSTableView()
+    private var contextMenuRow: Int?
     private var errorLabel = NSTextField(labelWithString: "")
     private var editorWindowController: MapLocalEditorWindowController?
     private var inputWindowController: MapLocalInputWindowController?
@@ -92,10 +93,10 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
         scrollView.hasVerticalScroller = true
         scrollView.documentView = tableView
         scrollView.translatesAutoresizingMaskIntoConstraints = false
+        tableView.columnAutoresizingStyle = .noColumnAutoresizing
         tableView.addTableColumn(column("Enabled", identifier: "enabled", width: 80))
         tableView.addTableColumn(column("Path", identifier: "path", width: 275))
         tableView.addTableColumn(column("File", identifier: "file", width: 275))
-        tableView.addTableColumn(column("Delete", identifier: "delete", width: 80))
         tableView.headerView = NSTableHeaderView()
         tableView.gridStyleMask = [.solidHorizontalGridLineMask]
         tableView.intercellSpacing.height = 6
@@ -105,6 +106,7 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
         tableView.dataSource = self
         tableView.doubleAction = #selector(editSelected)
         tableView.target = self
+        tableView.menu = makeRowMenu()
         let addButton = NSButton(title: "Add", target: self, action: #selector(addEntry))
         let closeButton = NSButton(title: "Close", target: self, action: #selector(closeManagement))
         closeButton.keyEquivalent = "\u{1b}"
@@ -120,7 +122,21 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
             buttons.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12), buttons.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12), buttons.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12)
         ])
         window?.contentView = content
+        updateColumnWidths()
         reload()
+    }
+
+    func windowDidResize(_ notification: Notification) {
+        updateColumnWidths()
+    }
+
+    private func updateColumnWidths() {
+        guard tableView.tableColumns.count == 3 else { return }
+        let edgeWidth: CGFloat = 80
+        tableView.tableColumns[0].width = edgeWidth
+        let middleWidth = max(0, (tableView.bounds.width - edgeWidth - tableView.intercellSpacing.width * 2) / 2)
+        tableView.tableColumns[1].width = middleWidth
+        tableView.tableColumns[2].width = middleWidth
     }
 
     func reloadEntries() {
@@ -138,6 +154,77 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
 
     private func reload() { tableView.reloadData() }
 
+    private func makeRowMenu() -> NSMenu {
+        let menu = NSMenu()
+        menu.delegate = self
+        menu.addItem(withTitle: "Duplicate", action: #selector(duplicateSelectedRow(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Delete", action: #selector(deleteSelectedRow(_:)), keyEquivalent: "")
+        return menu
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard let event = NSApp.currentEvent, event.type == .rightMouseDown else { return }
+        let point = tableView.convert(event.locationInWindow, from: nil)
+        let row = tableView.row(at: point)
+        guard entries.indices.contains(row) else { return }
+        tableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        contextMenuRow = row
+    }
+
+    @objc private func duplicateSelectedRow(_ sender: Any?) {
+        let row = contextMenuRow ?? tableView.selectedRow
+        guard entries.indices.contains(row) else { return }
+        contextMenuRow = nil
+        let original = entries[row]
+        var savedIDs = Set(committedEntries.map(\.id))
+        var newID: UInt64 = 1
+        while savedIDs.contains(newID) {
+            let nextID = newID.addingReportingOverflow(1)
+            guard !nextID.overflow else { return }
+            newID = nextID.partialValue
+        }
+        var newPath = "\(original.requestPath) copy"
+        while entries.contains(where: { $0.requestPath == newPath }) {
+            newPath += " copy"
+        }
+        let sourceFileName = (original.fileName as NSString).deletingPathExtension
+        let fileExtension = (original.fileName as NSString).pathExtension
+        var suffix = "_copy"
+        var newFileName = sourceFileName + suffix + (fileExtension.isEmpty ? "" : ".\(fileExtension)")
+        while FileManager.default.fileExists(atPath: responseURL(newFileName).path) || entries.contains(where: { $0.fileName == newFileName }) {
+            suffix += "_copy"
+            newFileName = sourceFileName + suffix + (fileExtension.isEmpty ? "" : ".\(fileExtension)")
+        }
+        let duplicate = MapLocalEntry(id: newID, requestPath: newPath, fileName: newFileName, enabled: original.enabled)
+        do {
+            let sourceURL = responseURL(original.fileName)
+            let destinationURL = responseURL(newFileName)
+            if FileManager.default.fileExists(atPath: sourceURL.path) {
+                try FileManager.default.copyItem(at: sourceURL, to: destinationURL)
+            } else {
+                try writeResponse("", to: newFileName)
+            }
+            var updatedEntries = entries
+            updatedEntries.insert(duplicate, at: row + 1)
+            try configuration.saveMapLocalEntries(updatedEntries)
+            entries = updatedEntries
+            committedEntries = updatedEntries
+            onEntriesConfirmed?(updatedEntries)
+            reload()
+        } catch {
+            try? FileManager.default.removeItem(at: responseURL(newFileName))
+            errorLabel.stringValue = error.localizedDescription
+            errorLabel.isHidden = false
+        }
+    }
+
+    @objc private func deleteSelectedRow(_ sender: Any?) {
+        let row = contextMenuRow ?? tableView.selectedRow
+        guard entries.indices.contains(row) else { return }
+        contextMenuRow = nil
+        confirmDelete(at: row)
+    }
+
     func numberOfRows(in tableView: NSTableView) -> Int { entries.count }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
@@ -152,11 +239,6 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
             let field = NSTextField(labelWithString: identifier == "path" ? entries[row].requestPath : entries[row].fileName)
             field.font = EditorFont.regular
             return field
-        }
-        if identifier == "delete" {
-            let button = NSButton(title: "Delete", target: self, action: #selector(deleteEntry(_:)))
-            button.tag = row
-            return button
         }
         return nil
     }
@@ -240,8 +322,15 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
                 let savedEntry = MapLocalEntry(id: target?.id ?? updated.id, requestPath: updated.requestPath,
                                               fileName: fileName, enabled: target?.enabled ?? updated.enabled)
                 try self.writeResponse(body, to: fileName)
-                var savedEntries = savedRecords.filter { !replacedIDs.contains($0.id) }
-                savedEntries.append(savedEntry)
+                var savedEntries: [MapLocalEntry] = []
+                for record in savedRecords {
+                    if record.id == target?.id {
+                        savedEntries.append(savedEntry)
+                    } else if !replacedIDs.contains(record.id) {
+                        savedEntries.append(record)
+                    }
+                }
+                if target == nil { savedEntries.append(savedEntry) }
                 try self.configuration.saveMapLocalEntries(savedEntries)
                 for replaced in replacedRecords where replaced.fileName != fileName {
                     try? FileManager.default.removeItem(at: self.responseURL(replaced.fileName))
@@ -263,9 +352,9 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
         controller.showAsSheet(for: window)
     }
 
-    @objc private func deleteEntry(_ sender: NSButton) {
-        guard entries.indices.contains(sender.tag), let window else { return }
-        let removed = entries[sender.tag]
+    private func confirmDelete(at row: Int) {
+        guard entries.indices.contains(row), let window else { return }
+        let removed = entries[row]
         let alert = NSAlert()
         alert.messageText = "Delete Map Local entry?"
         alert.informativeText = "Delete \(removed.requestPath) and its response file?"
