@@ -156,9 +156,18 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
 
     private func editEntry(_ original: MapLocalEntry, responseBody: String, at index: Int?) {
         let controller = MapLocalEditorWindowController(entry: original, responseBody: responseBody) { [weak self] updated, body in
-            guard let self else { return }
+            guard let self else { return false }
             do {
-                let fileName = self.makeFileName(for: updated.requestPath, excluding: index == nil ? nil : original.fileName)
+                let fileName = self.makeFileName(for: updated.requestPath)
+                let isOriginalFile = index != nil && fileName == original.fileName
+                if !isOriginalFile && (self.committedEntries.contains(where: { $0.fileName == fileName }) || FileManager.default.fileExists(atPath: self.responseURL(fileName).path)) {
+                    let alert = NSAlert()
+                    alert.messageText = "File name already exists"
+                    alert.informativeText = "\(fileName) already exists. Change the request path before saving."
+                    alert.addButton(withTitle: "OK")
+                    alert.runModal()
+                    return false
+                }
                 let savedEntry = MapLocalEntry(requestPath: updated.requestPath, fileName: fileName, enabled: updated.enabled)
                 try self.writeResponse(body, to: fileName)
                 var updatedEntries = self.entries
@@ -183,9 +192,11 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
                 self.originalFileNames = Set(savedEntries.map(\.fileName))
                 self.onEntriesConfirmed?(savedEntries)
                 self.reload()
+                return true
             } catch {
                 let alert = NSAlert(error: error)
                 alert.runModal()
+                return false
             }
         }
         editorWindowController = controller
@@ -200,16 +211,9 @@ final class MapLocalWindowController: NSWindowController, NSWindowDelegate, NSTa
     }
 
     private func makeFileName(for path: String) -> String {
-        makeFileName(for: path, excluding: nil)
-    }
-
-    private func makeFileName(for path: String, excluding excludedFileName: String?) -> String {
         let base = path.split(separator: "/").joined(separator: "_")
         let safe = base.isEmpty ? "root" : base.replacingOccurrences(of: "[^A-Za-z0-9_-]", with: "_", options: .regularExpression)
-        var fileName = "\(safe).json"
-        var number = 2
-        while (entries.contains(where: { $0.fileName == fileName && fileName != excludedFileName }) || (fileName != excludedFileName && FileManager.default.fileExists(atPath: responseURL(fileName).path))) { fileName = "\(safe)_\(number).json"; number += 1 }
-        return fileName
+        return "\(safe).json"
     }
 
     private func responseURL(_ fileName: String) -> URL { configuration.mapLocalDirectoryURL.appendingPathComponent(fileName) }
@@ -294,10 +298,10 @@ final class MapLocalInputWindowController: NSWindowController {
 final class MapLocalEditorWindowController: NSWindowController {
     private var entry: MapLocalEntry
     private let responseBody: String
-    private let completion: (MapLocalEntry, String) -> Void
+    private let completion: (MapLocalEntry, String) -> Bool
     private let pathField = NSTextField()
     private let bodyView = NSTextView()
-    init(entry: MapLocalEntry, responseBody: String, completion: @escaping (MapLocalEntry, String) -> Void) {
+    init(entry: MapLocalEntry, responseBody: String, completion: @escaping (MapLocalEntry, String) -> Bool) {
         self.entry = entry; self.responseBody = responseBody; self.completion = completion
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 400), styleMask: [.titled, .closable], backing: .buffered, defer: false); window.title = "Edit Map Local"
         super.init(window: window); buildInterface()
@@ -311,6 +315,11 @@ final class MapLocalEditorWindowController: NSWindowController {
         NSLayoutConstraint.activate([pathField.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12), pathField.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12), pathField.topAnchor.constraint(equalTo: content.topAnchor, constant: 12), pathField.heightAnchor.constraint(equalToConstant: 24), scroll.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12), scroll.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12), scroll.topAnchor.constraint(equalTo: pathField.bottomAnchor, constant: 12), scroll.bottomAnchor.constraint(equalTo: buttons.topAnchor, constant: -12), buttons.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12), buttons.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12), buttons.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12), buttons.heightAnchor.constraint(equalToConstant: 28)])
     }
     func showAsSheet(for parent: NSWindow?) { parent?.beginSheet(window!, completionHandler: nil) }
-    @objc private func confirmEdit() { entry.requestPath = pathField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines); guard !entry.requestPath.isEmpty else { return }; completion(entry, bodyView.string); window?.sheetParent?.endSheet(window!); window?.close() }
+    @objc private func confirmEdit() {
+        entry.requestPath = pathField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !entry.requestPath.isEmpty, completion(entry, bodyView.string) else { return }
+        window?.sheetParent?.endSheet(window!)
+        window?.close()
+    }
     @objc private func cancelEdit() { window?.sheetParent?.endSheet(window!); window?.close() }
 }
