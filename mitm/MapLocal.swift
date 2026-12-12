@@ -1,5 +1,24 @@
 import Cocoa
 
+private func configurePlainTextInput(_ textView: NSTextView) {
+    textView.isRichText = false
+    textView.importsGraphics = false
+    textView.smartInsertDeleteEnabled = false
+    textView.isContinuousSpellCheckingEnabled = false
+    textView.isGrammarCheckingEnabled = false
+    textView.isAutomaticSpellingCorrectionEnabled = false
+    textView.isAutomaticQuoteSubstitutionEnabled = false
+    textView.isAutomaticDashSubstitutionEnabled = false
+    textView.isAutomaticTextReplacementEnabled = false
+    textView.isAutomaticLinkDetectionEnabled = false
+    textView.isAutomaticDataDetectionEnabled = false
+    textView.isAutomaticTextCompletionEnabled = false
+    textView.enabledTextCheckingTypes = 0
+    textView.inlinePredictionType = .no
+    textView.mathExpressionCompletionType = .no
+    textView.writingToolsBehavior = .none
+}
+
 struct MapLocalEntry: Codable, Equatable {
     let id: UInt64
     var requestPath: String
@@ -303,7 +322,7 @@ final class MapLocalInputWindowController: NSWindowController {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     private func buildInterface() {
         let scroll = NSScrollView(); scroll.hasVerticalScroller = true; scroll.documentView = textView; scroll.translatesAutoresizingMaskIntoConstraints = false
-        textView.isRichText = false
+        configurePlainTextInput(textView)
         textView.isVerticallyResizable = true
         textView.isHorizontallyResizable = false
         textView.autoresizingMask = [.width]
@@ -349,13 +368,14 @@ final class MapLocalInputWindowController: NSWindowController {
     }
 }
 
-final class MapLocalEditorWindowController: NSWindowController {
+final class MapLocalEditorWindowController: NSWindowController, NSWindowDelegate {
     private var entry: MapLocalEntry
     private let responseBody: String
     private let completion: (MapLocalEntry, String) async -> Bool
     private var isSaving = false
     private let pathField = NSTextField()
     private let bodyView = NSTextView()
+    private let fieldEditor = NSTextView()
     init(entry: MapLocalEntry, responseBody: String, completion: @escaping (MapLocalEntry, String) async -> Bool) {
         self.entry = entry; self.responseBody = responseBody; self.completion = completion
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 400), styleMask: [.titled, .closable], backing: .buffered, defer: false); window.title = "Edit Map Local"
@@ -363,7 +383,12 @@ final class MapLocalEditorWindowController: NSWindowController {
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     private func buildInterface() {
-        bodyView.isRichText = false
+        window?.delegate = self
+        configurePlainTextInput(bodyView)
+        configurePlainTextInput(fieldEditor)
+        fieldEditor.isFieldEditor = true
+        pathField.isAutomaticTextCompletionEnabled = false
+        pathField.allowsWritingTools = false
         bodyView.isVerticallyResizable = true
         bodyView.isHorizontallyResizable = false
         bodyView.autoresizingMask = [.width]
@@ -376,6 +401,10 @@ final class MapLocalEditorWindowController: NSWindowController {
         let content = NSView(); content.addSubview(pathField); content.addSubview(scroll); content.addSubview(buttons); window?.contentView = content
         NSLayoutConstraint.activate([pathField.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12), pathField.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12), pathField.topAnchor.constraint(equalTo: content.topAnchor, constant: 12), scroll.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12), scroll.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12), scroll.topAnchor.constraint(equalTo: pathField.bottomAnchor, constant: 12), scroll.bottomAnchor.constraint(equalTo: buttons.topAnchor, constant: -12), buttons.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12), buttons.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12), buttons.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12)])
     }
+    func windowWillReturnFieldEditor(_ sender: NSWindow, to client: Any?) -> Any? {
+        fieldEditor
+    }
+
     func showAsSheet(for parent: NSWindow?) { parent?.beginSheet(window!, completionHandler: nil) }
     @objc private func confirmEdit() {
         entry.requestPath = pathField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
