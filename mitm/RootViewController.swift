@@ -48,6 +48,7 @@ final class RootViewController: NSViewController {
 
     override func loadView() {
         view = NSView(frame: NSRect(x: 0, y: 0, width: 760, height: 440))
+        webView.uiDelegate = self
         configureControls()
         buildLayout()
         restoreConfiguration()
@@ -575,6 +576,74 @@ final class RootViewController: NSViewController {
     private func show(_ error: Error) {
         let alert = NSAlert(error: error)
         alert.runModal()
+    }
+}
+
+extension RootViewController: WKUIDelegate {
+    func webView(
+        _ webView: WKWebView,
+        runJavaScriptAlertPanelWithMessage message: String,
+        initiatedByFrame frame: WKFrameInfo,
+        completionHandler: @escaping () -> Void
+    ) {
+        let alert = NSAlert()
+        alert.messageText = message
+        alert.addButton(withTitle: "OK")
+        presentJavaScriptDialog(alert, for: webView) { _ in
+            completionHandler()
+        }
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        runJavaScriptConfirmPanelWithMessage message: String,
+        initiatedByFrame frame: WKFrameInfo,
+        completionHandler: @escaping (Bool) -> Void
+    ) {
+        let alert = NSAlert()
+        alert.messageText = message
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        presentJavaScriptDialog(alert, for: webView) { response in
+            completionHandler(response == .alertFirstButtonReturn)
+        }
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        runJavaScriptTextInputPanelWithPrompt prompt: String,
+        defaultText: String?,
+        initiatedByFrame frame: WKFrameInfo,
+        completionHandler: @escaping (String?) -> Void
+    ) {
+        let alert = NSAlert()
+        alert.messageText = prompt
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+
+        let inputField = NSTextField()
+        inputField.stringValue = defaultText ?? ""
+        inputField.font = EditorFont.regular
+        inputField.setAccessibilityLabel(prompt)
+        inputField.setFrameSize(NSSize(width: 320, height: inputField.intrinsicContentSize.height))
+        alert.accessoryView = inputField
+        alert.window.initialFirstResponder = inputField
+
+        presentJavaScriptDialog(alert, for: webView) { response in
+            completionHandler(response == .alertFirstButtonReturn ? inputField.stringValue : nil)
+        }
+    }
+
+    private func presentJavaScriptDialog(
+        _ alert: NSAlert,
+        for webView: WKWebView,
+        completionHandler: @escaping (NSApplication.ModalResponse) -> Void
+    ) {
+        if let window = webView.window {
+            alert.beginSheetModal(for: window, completionHandler: completionHandler)
+        } else {
+            completionHandler(alert.runModal())
+        }
     }
 }
 
