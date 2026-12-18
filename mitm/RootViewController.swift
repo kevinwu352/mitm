@@ -213,7 +213,10 @@ final class RootViewController: NSViewController {
         guard !text.isEmpty, let storage = logTextView.textStorage else { return }
 
         let shouldScrollToEnd = logScrollView.documentVisibleRect.maxY >= logTextView.bounds.maxY - 20
-        storage.replaceCharacters(in: NSRange(location: storage.length, length: 0), with: text)
+        storage.append(NSAttributedString(string: text, attributes: [
+            .font: EditorFont.systemContent,
+            .foregroundColor: NSColor.textColor
+        ]))
 
         if storage.length > 1_000_000 {
             let excessLength = storage.length - 1_000_000
