@@ -4,6 +4,7 @@ set -euo pipefail
 project_dir="$(cd "$(dirname "$0")" && pwd)"
 derived_data_dir="$project_dir/build"
 app_path="$derived_data_dir/Build/Products/Release/mitm.app"
+debug_app_path="$derived_data_dir/mitm/Build/Products/Debug/mitm.app"
 install_path="/Applications/mitm.app"
 
 xcodebuild \
@@ -19,6 +20,8 @@ if [[ ! -d "$app_path" ]]; then
   exit 1
 fi
 
+sudo pkill -9 -x mitm || [[ $? -eq 1 ]]
 sudo rm -rf -- "$install_path"
 sudo ditto --rsrc --extattr --acl "$app_path" "$install_path"
+rm -rf -- "$app_path" "$debug_app_path"
 echo "Installed to $install_path"
