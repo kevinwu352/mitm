@@ -4,7 +4,7 @@ set -euo pipefail
 project_dir="$(cd "$(dirname "$0")" && pwd)"
 derived_data_dir="$project_dir/build"
 app_path="$derived_data_dir/Build/Products/Release/mitm.app"
-debug_app_path="$derived_data_dir/mitm/Build/Products/Debug/mitm.app"
+shared_derived_data_dir="$HOME/Library/Developer/Xcode/DerivedData"
 install_path="/Applications/mitm.app"
 
 xcodebuild \
@@ -23,5 +23,9 @@ fi
 sudo pkill -9 -x mitm || [[ $? -eq 1 ]]
 sudo rm -rf -- "$install_path"
 sudo ditto --rsrc --extattr --acl "$app_path" "$install_path"
-rm -rf -- "$app_path" "$debug_app_path"
+rm -rf -- "$app_path"
+for shared_project_dir in "$shared_derived_data_dir"/mitm-*; do
+  [[ -d "$shared_project_dir" ]] || continue
+  rm -rf -- "$shared_project_dir/Build/Products/Debug/mitm.app"
+done
 echo "Installed to $install_path"
