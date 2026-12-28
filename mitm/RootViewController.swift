@@ -12,6 +12,9 @@ final class RootViewController: NSViewController {
     var isMitmwebRunning = false
     private var mitmwebProcess: Process?
     private let startStopToolbarItem = NSToolbarItem(itemIdentifier: NSToolbarItem.Identifier("mitm.start-stop"))
+    private let clearFlowsToolbarItem = NSToolbarItem(itemIdentifier: NSToolbarItem.Identifier("mitm.clear-flows"))
+    private var isMitmwebPageReady = false
+    private var clearFlowsRequestID: UUID?
     private let webView = WKWebView()
     private let contentSplitView = NSSplitView()
     private let logPanelView = NSView()
@@ -49,6 +52,7 @@ final class RootViewController: NSViewController {
     override func loadView() {
         view = NSView(frame: NSRect(x: 0, y: 0, width: 760, height: 440))
         webView.uiDelegate = self
+        webView.navigationDelegate = self
         configureControls()
         buildLayout()
         restoreConfiguration()
@@ -93,6 +97,13 @@ final class RootViewController: NSViewController {
         startStopToolbarItem.target = self
         startStopToolbarItem.action = #selector(toggleMitmwebState)
         updateStartStopToolbarItem()
+
+        clearFlowsToolbarItem.label = "Clear All Flows"
+        clearFlowsToolbarItem.paletteLabel = clearFlowsToolbarItem.label
+        clearFlowsToolbarItem.image = NSImage(systemSymbolName: "trash", accessibilityDescription: "Clear all flows")
+        clearFlowsToolbarItem.toolTip = "Clear all flows"
+        clearFlowsToolbarItem.target = self
+        clearFlowsToolbarItem.action = #selector(clearAllFlows)
 
         logTextView.isEditable = false
         logTextView.isSelectable = true
@@ -251,6 +262,58 @@ final class RootViewController: NSViewController {
 
         webView.loadHTMLString("<html><body>Starting mitmweb...</body></html>", baseURL: nil)
         startMitmweb()
+    }
+
+    @objc private func clearAllFlows() {
+        guard isMitmwebRunning, isMitmwebPageReady, clearFlowsRequestID == nil,
+              let token = webToken else { return }
+        let requestID = UUID()
+        clearFlowsRequestID = requestID
+        windowToolbar?.validateVisibleItems()
+
+        webView.callAsyncJavaScript("""
+            if (location.origin !== "http://127.0.0.1:8081") {
+                return "The mitmweb page is unavailable.";
+            }
+            const cookie = document.cookie.split(";").map(value => value.trim())
+                .find(value => value.startsWith("_mitmproxy_xsrf="));
+            if (!cookie) {
+                return "The mitmweb session is unavailable. Reload mitmweb and try again.";
+            }
+            try {
+                const response = await fetch("/clear", {
+                    method: "POST",
+                    credentials: "same-origin",
+                    headers: { "X-XSRFToken": cookie.slice("_mitmproxy_xsrf=".length) },
+                    redirect: "error"
+                });
+                return response.ok ? "" : `mitmweb returned HTTP ${response.status}.`;
+            } catch {
+                return "Could not connect to mitmweb. Try again when it is ready.";
+            }
+            """, arguments: [:], in: nil, in: .page) { [weak self] result in
+            guard let self, self.clearFlowsRequestID == requestID else { return }
+            self.clearFlowsRequestID = nil
+            self.windowToolbar?.validateVisibleItems()
+            guard self.isMitmwebRunning, self.webToken == token, self.isMitmwebPageReady else { return }
+            let message: String
+            switch result {
+            case .success(let value):
+                message = value as? String ?? "mitmweb returned an unexpected response."
+            case .failure:
+                message = "Could not run Clear All Flows in the mitmweb page."
+            }
+            guard !message.isEmpty else { return }
+            let alert = NSAlert()
+            alert.messageText = "Could Not Clear All Flows"
+            alert.informativeText = message
+            alert.addButton(withTitle: "OK")
+            if let window = self.view.window {
+                alert.beginSheetModal(for: window)
+            } else {
+                alert.runModal()
+            }
+        }
     }
 
     private func startMitmweb() {
@@ -427,6 +490,11 @@ final class RootViewController: NSViewController {
         startStopToolbarItem.paletteLabel = startStopToolbarItem.label
         startStopToolbarItem.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: startStopToolbarItem.label)
         startStopToolbarItem.toolTip = startStopToolbarItem.label
+        if !isMitmwebRunning {
+            isMitmwebPageReady = false
+            clearFlowsRequestID = nil
+        }
+        windowToolbar?.validateVisibleItems()
     }
 
     private func saveConfiguration() {
@@ -582,6 +650,21 @@ final class RootViewController: NSViewController {
     }
 }
 
+extension RootViewController: WKNavigationDelegate {
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        isMitmwebPageReady = false
+        clearFlowsRequestID = nil
+        windowToolbar?.validateVisibleItems()
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        let url = webView.url
+        isMitmwebPageReady = isMitmwebRunning && url?.scheme == "http"
+            && url?.host == "127.0.0.1" && url?.port == 8081 && url?.path == "/"
+        windowToolbar?.validateVisibleItems()
+    }
+}
+
 extension RootViewController: WKUIDelegate {
     func webView(
         _ webView: WKWebView,
@@ -683,6 +766,9 @@ extension RootViewController: NSSplitViewDelegate {
 
 extension RootViewController: NSToolbarItemValidation {
     func validateToolbarItem(_ item: NSToolbarItem) -> Bool {
+        if item.itemIdentifier == clearFlowsToolbarItem.itemIdentifier {
+            return isMitmwebRunning && isMitmwebPageReady && clearFlowsRequestID == nil
+        }
         if item.itemIdentifier == clearLogsToolbarItem.itemIdentifier {
             return !isLogPanelCollapsed && !logTextView.string.isEmpty
         }
@@ -696,6 +782,7 @@ extension RootViewController: NSToolbarDelegate {
             .flexibleSpace,
             .space,
             .init("mitm.start-stop"),
+            .init("mitm.clear-flows"),
             .init("mitm.local-application"),
             .init("mitm.map-local"),
             .init("mitm.command"),
@@ -707,6 +794,7 @@ extension RootViewController: NSToolbarDelegate {
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         [
             .init("mitm.start-stop"),
+            .init("mitm.clear-flows"),
             .space,
             .init("mitm.local-application"),
             .init("mitm.map-local"),
@@ -721,6 +809,8 @@ extension RootViewController: NSToolbarDelegate {
         switch itemIdentifier.rawValue {
         case "mitm.start-stop":
             return startStopToolbarItem
+        case "mitm.clear-flows":
+            return clearFlowsToolbarItem
         case "mitm.map-local":
             mapLocalToolbarItem.label = "Map Local"
             mapLocalToolbarItem.image = NSImage(systemSymbolName: "list.bullet", accessibilityDescription: "Map Local")
