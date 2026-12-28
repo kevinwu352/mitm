@@ -794,11 +794,12 @@ extension RootViewController: NSToolbarDelegate {
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         [
             .init("mitm.start-stop"),
-            .init("mitm.clear-flows"),
             .space,
             .init("mitm.local-application"),
             .init("mitm.map-local"),
             .init("mitm.command"),
+            .space,
+            .init("mitm.clear-flows"),
             .flexibleSpace,
             .init("mitm.clear-logs"),
             .init("mitm.log-panel")
