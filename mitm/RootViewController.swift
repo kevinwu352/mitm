@@ -603,6 +603,11 @@ extension RootViewController: WKUIDelegate {
         initiatedByFrame frame: WKFrameInfo,
         completionHandler: @escaping (Bool) -> Void
     ) {
+        if message == "Delete all flows?" {
+            completionHandler(true)
+            return
+        }
+
         let alert = NSAlert()
         alert.messageText = message
         alert.addButton(withTitle: "OK")
