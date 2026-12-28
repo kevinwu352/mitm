@@ -178,7 +178,7 @@ final class RootViewController: NSViewController {
 
         clearLogsToolbarItem.label = "Clear Logs"
         clearLogsToolbarItem.paletteLabel = "Clear Logs"
-        clearLogsToolbarItem.image = NSImage(systemSymbolName: "trash", accessibilityDescription: "Clear logs")
+        clearLogsToolbarItem.image = NSImage(systemSymbolName: "eraser", accessibilityDescription: "Clear logs")
         clearLogsToolbarItem.toolTip = "Clear logs"
         clearLogsToolbarItem.target = self
         clearLogsToolbarItem.action = #selector(clearLogs)
